@@ -1,0 +1,84 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "com.turboflightsim.app"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.turboflightsim.app"
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName "0.1"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    androidResources {
+        noCompress += ["glb", "png", "jpg", "jpeg", "webp"]
+    }
+
+    lint {
+        abortOnError false
+    }
+}
+
+// The game lives in the parent folder. Copy just the page, scripts, models,
+// and the Three.js files the import map needs. Android Studio's Run button
+// does this before it packages the APK.
+def webRoot = rootProject.projectDir.parentFile
+def webAssets = file("src/main/assets/www")
+
+tasks.register("syncWebAssets", Sync) {
+    group = "build"
+    description = "Copy the flight sim into the Android app."
+    from(webRoot) {
+        include "index.html"
+        include "css/**"
+        include "js/**"
+        include "models/**"
+        exclude "models/gear/_raw/**"
+        exclude "**/.DS_Store"
+        include "node_modules/three/build/three.module.js"
+        include "node_modules/three/examples/jsm/loaders/GLTFLoader.js"
+        include "node_modules/three/examples/jsm/utils/BufferGeometryUtils.js"
+        include "node_modules/three/examples/jsm/environments/RoomEnvironment.js"
+    }
+    into webAssets
+    doFirst {
+        def three = new File(webRoot, "node_modules/three/build/three.module.js")
+        if (!three.isFile()) {
+            throw new GradleException("Missing Three.js. From the game folder, run npm install, then build again.")
+        }
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn("syncWebAssets")
+}
+
+tasks.configureEach { task ->
+    if (task.name ==~ /merge.*Assets/) {
+        task.dependsOn("syncWebAssets")
+    }
+    if (task.name == "clean") {
+        task.doLast { delete webAssets }
+    }
+}
+
+dependencies {
+    implementation "androidx.webkit:webkit:1.12.1"
+    implementation "androidx.activity:activity:1.9.3"
+}

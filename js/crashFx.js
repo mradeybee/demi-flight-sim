@@ -117,10 +117,11 @@ function stampScar(scene, scars, x, z, radius, burn = true) {
 
 function collectBreakMeshes(craft) {
   const hits = []
+  const seen = new Set()
   const roots = [craft.skin, craft.root].filter(Boolean)
   for (const root of roots) {
     root.traverse((node) => {
-      if (!node.isMesh) return
+      if (!node.isMesh || seen.has(node)) return
       if (node.userData?.engineFire) return
       if (node.parent?.userData?.engineFire) return
       if (!node.geometry) return
@@ -128,10 +129,11 @@ function collectBreakMeshes(craft) {
       node.geometry.computeBoundingSphere?.()
       const r = node.geometry.boundingSphere?.radius || 0
       if (r < 0.12) return
+      seen.add(node)
       hits.push(node)
     })
   }
-  // Prefer larger / named pieces
+  // Prefer larger / named pieces. The biggest mesh is the fuselage and stays on the wreck.
   hits.sort((a, b) => (b.geometry.boundingSphere?.radius || 0) - (a.geometry.boundingSphere?.radius || 0))
   return hits
 }
@@ -228,9 +230,9 @@ export function createCrashFx(scene) {
     hidden.push(mesh)
 
     const kick = _tmp.copy(impactVel).multiplyScalar(0.55)
-    kick.x += rand(-18, 18) * boost
-    kick.y += rand(8, 28) * boost
-    kick.z += rand(-18, 18) * boost
+    kick.x += rand(-8, 8) * boost
+    kick.y += rand(2, 10) * boost
+    kick.z += rand(-8, 8) * boost
     debris.push({
       mesh: clone,
       vel: kick.clone(),
@@ -240,6 +242,10 @@ export function createCrashFx(scene) {
       onFire: Math.random() > 0.55,
       owned: false,
     })
+  }
+
+  function skid(position) {
+    stampScar(scene, scars, position.x, position.z, rand(1.1, 2.4), false)
   }
 
   function burstAt(position, velocity, scale = 2) {
@@ -303,8 +309,8 @@ export function createCrashFx(scene) {
     }
 
     // Break real aircraft pieces off
-    const breakables = collectBreakMeshes(craft)
-    const take = Math.min(breakables.length, isCar ? 10 : 18)
+    const breakables = collectBreakMeshes(craft).slice(1)
+    const take = Math.min(breakables.length, isCar ? 8 : 14)
     for (let i = 0; i < take; i += 1) {
       flingPiece(breakables[i], impact, 0.85 + Math.random() * 0.6)
     }
@@ -324,9 +330,9 @@ export function createCrashFx(scene) {
       debris.push({
         mesh: scrap,
         vel: new THREE.Vector3(
-          impact.x * 0.3 + rand(-22, 22),
-          rand(10, 36) + speed * 0.08,
-          impact.z * 0.3 + rand(-22, 22)
+          impact.x * 0.2 + rand(-9, 9),
+          rand(2, 11) + Math.min(8, speed * 0.04),
+          impact.z * 0.2 + rand(-9, 9)
         ),
         spin: new THREE.Vector3(rand(-14, 14), rand(-14, 14), rand(-14, 14)),
         life: rand(3, 7),
@@ -364,9 +370,9 @@ export function createCrashFx(scene) {
     for (let i = debris.length - 1; i >= 0; i -= 1) {
       const d = debris[i]
       d.life -= dt
-      d.vel.y -= 28 * dt
-      d.vel.x *= 1 - 0.4 * dt
-      d.vel.z *= 1 - 0.4 * dt
+      d.vel.y -= 9.81 * dt
+      d.vel.x *= 1 - 0.18 * dt
+      d.vel.z *= 1 - 0.18 * dt
       d.mesh.position.addScaledVector(d.vel, dt)
       d.mesh.rotation.x += d.spin.x * dt
       d.mesh.rotation.y += d.spin.y * dt
@@ -437,7 +443,7 @@ export function createCrashFx(scene) {
       const arr = sparks.geo.attributes.position.array
       for (let i = 0; i < sparks.velocities.length; i += 1) {
         const v = sparks.velocities[i]
-        v.y -= 40 * dt
+        v.y -= 16 * dt
         arr[i * 3] += v.x * dt
         arr[i * 3 + 1] += v.y * dt
         arr[i * 3 + 2] += v.z * dt
@@ -462,6 +468,7 @@ export function createCrashFx(scene) {
   return {
     begin,
     burstAt,
+    skid,
     update,
     clear,
     get active() {

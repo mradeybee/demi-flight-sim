@@ -6,7 +6,9 @@
     "start": "node server/multiplayer.mjs",
     "host": "node server/multiplayer.mjs",
     "preview": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "android:debug": "node scripts/android.mjs assembleDebug",
+    "android:release": "node scripts/android.mjs assembleRelease"
   },
   "dependencies": {
     "three": "0.169.0",

@@ -1,7 +1,7 @@
 import * as THREE from "three"
 import { hasRealModel, prepareRealModel } from "./models.js"
 import { buildGearKitGroup } from "./gearKits.js"
-import { applyDemiAirline } from "./airline.js"
+import { AIRLINE_NAME, applyDemiAirline } from "./airline.js"
 import { applyTypeLook } from "./looks.js"
 import { COCKPIT_BUTTONS } from "./cockpitButtons.js"
 
@@ -1134,7 +1134,7 @@ function makePanelTexture(size = 320) {
 }
 
 function makePfdTexture() {
-  return makePanelTexture(320)
+  return makePanelTexture(640)
 }
 
 function drawTape(ctx, x, y, w, h, value, step, format, color) {
@@ -1147,28 +1147,30 @@ function drawTape(ctx, x, y, w, h, value, step, format, color) {
   const mid = y + h / 2
   const pxPer = h / (step * 8)
   const base = Math.floor(value / step) * step
-  ctx.strokeStyle = "rgba(240, 245, 255, 0.35)"
+  const font = Math.max(12, Math.round(h * 0.07))
+  ctx.strokeStyle = "rgba(240, 245, 255, 0.4)"
   ctx.fillStyle = color
-  ctx.font = "700 15px monospace"
+  ctx.font = `700 ${font}px monospace`
   ctx.textAlign = "center"
-  ctx.lineWidth = 1
+  ctx.lineWidth = Math.max(1, h * 0.004)
   for (let v = base - step * 6; v <= base + step * 6; v += step) {
     const yy = mid - (v - value) * pxPer
     const major = v % (step * 5) === 0
     ctx.beginPath()
-    ctx.moveTo(x + (major ? 2 : w * 0.35), yy)
+    ctx.moveTo(x + (major ? 2 : w * 0.38), yy)
     ctx.lineTo(x + w - 2, yy)
     ctx.stroke()
-    if (major) ctx.fillText(format(v), x + w * 0.48, yy + 5)
+    if (major) ctx.fillText(format(v), x + w * 0.48, yy + font * 0.35)
   }
-  ctx.fillStyle = "#0a1018"
-  ctx.fillRect(x - 2, mid - 16, w + 4, 32)
+  const boxH = font + 14
+  ctx.fillStyle = "#071018"
+  ctx.fillRect(x - 2, mid - boxH * 0.5, w + 4, boxH)
   ctx.strokeStyle = "#f6f1e4"
   ctx.lineWidth = 2
-  ctx.strokeRect(x - 2, mid - 16, w + 4, 32)
+  ctx.strokeRect(x - 2, mid - boxH * 0.5, w + 4, boxH)
   ctx.fillStyle = "#35ffd2"
-  ctx.font = "700 20px monospace"
-  ctx.fillText(format(value), x + w * 0.5, mid + 7)
+  ctx.font = `700 ${font + 4}px monospace`
+  ctx.fillText(format(value), x + w * 0.5, mid + font * 0.35)
   ctx.restore()
 }
 
@@ -1178,135 +1180,169 @@ function drawPfd(panel, info) {
   const h = canvas.height
   const bank = info.bank || 0
   const pitch = info.pitch || 0
-  const spd = Math.round((info.speed || 0) * 3.6)
-  const alt = Math.round(info.alt || 0)
+  const spd = Math.max(0, Math.round((info.speed || 0) * 3.6))
+  const alt = Math.max(0, Math.round(info.alt || 0))
   const hdg = Math.round(((info.heading || 0) + 360) % 360)
   const vsi = Math.round(info.vsi || 0)
   const cx = w * 0.5
-  const cy = h * 0.5
+  const cy = h * 0.48
+  const px = (n) => n * (h / 320)
 
-  ctx.fillStyle = "#05080e"
+  ctx.fillStyle = "#050910"
   ctx.fillRect(0, 0, w, h)
 
-  // Attitude sphere
+  ctx.fillStyle = "#0c141e"
+  ctx.fillRect(0, 0, w, px(26))
+  ctx.font = `700 ${Math.round(px(13))}px monospace`
+  ctx.textAlign = "center"
+  ctx.fillStyle = info.ap ? "#35ffd2" : "#9aa8b8"
+  ctx.fillText(info.ap ? "A/THR" : "MAN THR", w * 0.22, px(18))
+  ctx.fillStyle = "#35ffd2"
+  ctx.fillText(info.ap ? "LNAV" : "HDG", w * 0.5, px(18))
+  ctx.fillStyle = "#ffb703"
+  ctx.fillText(info.ap ? "VNAV" : "V/S", w * 0.78, px(18))
+
   ctx.save()
   ctx.beginPath()
-  ctx.rect(58, 36, w - 116, h - 78)
+  ctx.rect(w * 0.17, px(34), w * 0.66, h - px(78))
   ctx.clip()
   ctx.translate(cx, cy)
   ctx.rotate(-bank)
-  const pitchPx = THREE.MathUtils.clamp(pitch * (180 / Math.PI) * 2.4, -90, 90)
+  const pitchPx = THREE.MathUtils.clamp(pitch * (180 / Math.PI), -28, 28) * px(3.1)
   ctx.translate(0, pitchPx)
-  ctx.fillStyle = "#2a78c4"
-  ctx.fillRect(-220, -260, 440, 260)
-  ctx.fillStyle = "#7a5530"
-  ctx.fillRect(-220, 0, 440, 260)
-  ctx.fillStyle = "#f0f4f8"
-  ctx.fillRect(-220, -2, 440, 4)
-  ctx.strokeStyle = "rgba(255,255,255,0.75)"
-  ctx.fillStyle = "rgba(255,255,255,0.9)"
-  ctx.font = "700 13px monospace"
+  const sky = ctx.createLinearGradient(0, -h, 0, 0)
+  sky.addColorStop(0, "#041833")
+  sky.addColorStop(1, "#2f86d0")
+  ctx.fillStyle = sky
+  ctx.fillRect(-w, -h, w * 2, h)
+  const ground = ctx.createLinearGradient(0, 0, 0, h)
+  ground.addColorStop(0, "#8a6236")
+  ground.addColorStop(1, "#24160c")
+  ctx.fillStyle = ground
+  ctx.fillRect(-w, 0, w * 2, h)
+  ctx.fillStyle = "#f7fbff"
+  ctx.fillRect(-w, -px(2), w * 2, px(4))
+  ctx.strokeStyle = "rgba(255,255,255,0.9)"
+  ctx.fillStyle = "rgba(255,255,255,0.95)"
+  ctx.lineWidth = px(2)
+  ctx.font = `700 ${Math.round(px(12))}px monospace`
   ctx.textAlign = "center"
-  ctx.lineWidth = 2
   for (let deg = -40; deg <= 40; deg += 5) {
     if (deg === 0) continue
-    const y = -deg * 2.4
-    const len = Math.abs(deg) % 10 === 0 ? 48 : 22
+    const y = -deg * px(3.1)
+    const major = Math.abs(deg) % 10 === 0
+    const len = major ? px(52) : px(24)
     ctx.beginPath()
     ctx.moveTo(-len, y)
+    ctx.lineTo(-len * 0.18, y)
+    ctx.moveTo(len * 0.18, y)
     ctx.lineTo(len, y)
+    const tick = deg > 0 ? px(8) : -px(8)
+    ctx.moveTo(-len, y)
+    ctx.lineTo(-len, y + tick)
+    ctx.moveTo(len, y)
+    ctx.lineTo(len, y + tick)
     ctx.stroke()
-    if (Math.abs(deg) % 10 === 0) {
-      ctx.fillText(String(Math.abs(deg)), -len - 14, y + 4)
-      ctx.fillText(String(Math.abs(deg)), len + 14, y + 4)
+    if (major) {
+      ctx.fillText(String(Math.abs(deg)), -len - px(16), y + px(4))
+      ctx.fillText(String(Math.abs(deg)), len + px(16), y + px(4))
     }
   }
   ctx.restore()
 
-  // Bank scale
   ctx.save()
   ctx.translate(cx, cy)
   ctx.strokeStyle = "#f6f1e4"
   ctx.fillStyle = "#f6f1e4"
-  ctx.lineWidth = 2
+  ctx.lineWidth = px(2)
   ctx.beginPath()
-  ctx.arc(0, 0, 96, -Math.PI * 0.75, -Math.PI * 0.25)
+  ctx.arc(0, 0, px(108), -Math.PI * 0.78, -Math.PI * 0.22)
   ctx.stroke()
   for (const deg of [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60]) {
     const a = (-90 + deg) * (Math.PI / 180)
-    const r0 = deg === 0 ? 86 : 90
-    const r1 = 96
+    const inner = Math.abs(deg) % 30 === 0 ? px(96) : px(102)
     ctx.beginPath()
-    ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0)
-    ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1)
+    ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner)
+    ctx.lineTo(Math.cos(a) * px(110), Math.sin(a) * px(110))
     ctx.stroke()
   }
   ctx.rotate(-bank)
   ctx.beginPath()
-  ctx.moveTo(0, -96)
-  ctx.lineTo(-7, -84)
-  ctx.lineTo(7, -84)
+  ctx.moveTo(0, -px(112))
+  ctx.lineTo(-px(8), -px(98))
+  ctx.lineTo(px(8), -px(98))
   ctx.closePath()
   ctx.fill()
   ctx.restore()
 
-  // Aircraft symbol
-  ctx.strokeStyle = "#ffb703"
-  ctx.fillStyle = "#ffb703"
-  ctx.lineWidth = 3
+  ctx.strokeStyle = "#111"
+  ctx.lineWidth = px(5)
   ctx.beginPath()
-  ctx.moveTo(cx - 42, cy)
-  ctx.lineTo(cx - 12, cy)
-  ctx.moveTo(cx + 12, cy)
-  ctx.lineTo(cx + 42, cy)
+  ctx.moveTo(cx - px(48), cy)
+  ctx.lineTo(cx - px(14), cy)
+  ctx.moveTo(cx + px(14), cy)
+  ctx.lineTo(cx + px(48), cy)
   ctx.moveTo(cx, cy)
-  ctx.lineTo(cx, cy + 18)
+  ctx.lineTo(cx, cy + px(16))
+  ctx.stroke()
+  ctx.strokeStyle = "#ffb703"
+  ctx.lineWidth = px(2.4)
   ctx.stroke()
   ctx.beginPath()
-  ctx.arc(cx, cy, 5, 0, Math.PI * 2)
+  ctx.arc(cx, cy, px(4), 0, Math.PI * 2)
   ctx.stroke()
-
-  drawTape(ctx, 8, 40, 46, h - 88, spd, 10, (v) => String(Math.max(0, Math.round(v))), "#9ad8ff")
-  drawTape(ctx, w - 54, 40, 46, h - 88, alt, 100, (v) => String(Math.max(0, Math.round(v))), "#9ad8ff")
-
-  // Heading tape
-  ctx.fillStyle = "rgba(6,12,20,0.95)"
-  ctx.fillRect(58, 8, w - 116, 26)
-  ctx.strokeStyle = "rgba(246,241,228,0.35)"
-  ctx.strokeRect(58, 8, w - 116, 26)
-  ctx.fillStyle = "#ffb703"
-  ctx.font = "700 16px monospace"
-  ctx.textAlign = "center"
-  ctx.fillText(String(hdg).padStart(3, "0"), cx, 26)
-  ctx.fillStyle = "#c8d2de"
-  ctx.font = "700 11px monospace"
-  for (let d = -40; d <= 40; d += 10) {
-    if (d === 0) continue
-    const hh = ((hdg + d + 360) % 360)
-    ctx.fillText(String(Math.round(hh / 10) * 10 % 360).padStart(3, "0"), cx + d * 1.8, 22)
+  if (info.ap) {
+    ctx.strokeStyle = "#d456ff"
+    ctx.lineWidth = px(2)
+    ctx.beginPath()
+    ctx.moveTo(cx - px(36), cy - px(10))
+    ctx.lineTo(cx + px(36), cy - px(10))
+    ctx.moveTo(cx, cy - px(28))
+    ctx.lineTo(cx, cy + px(28))
+    ctx.stroke()
   }
 
-  // VSI stub
-  ctx.fillStyle = "#35ffd2"
-  ctx.font = "700 12px monospace"
-  ctx.textAlign = "right"
-  ctx.fillText(`${vsi > 0 ? "+" : ""}${vsi}`, w - 8, h - 10)
+  drawTape(ctx, px(8), px(40), px(52), h - px(96), spd, 10, (v) => String(Math.max(0, Math.round(v))), "#d6ecff")
+  drawTape(ctx, w - px(60), px(40), px(52), h - px(96), alt, 100, (v) => String(Math.max(0, Math.round(v))), "#d6ecff")
 
-  // Mode annunciations
-  ctx.fillStyle = "#35ffd2"
-  ctx.font = "700 12px monospace"
+  ctx.fillStyle = "rgba(6,12,20,0.94)"
+  ctx.fillRect(w * 0.22, h - px(42), w * 0.56, px(28))
+  ctx.strokeStyle = "rgba(246,241,228,0.35)"
+  ctx.strokeRect(w * 0.22, h - px(42), w * 0.56, px(28))
+  ctx.fillStyle = "#ffb703"
+  ctx.font = `700 ${Math.round(px(16))}px monospace`
+  ctx.textAlign = "center"
+  ctx.fillText(String(hdg).padStart(3, "0"), cx, h - px(22))
+  ctx.fillStyle = "#c8d2de"
+  ctx.font = `700 ${Math.round(px(11))}px monospace`
+  for (let d = -30; d <= 30; d += 10) {
+    if (d === 0) continue
+    const hh = (hdg + d + 360) % 360
+    ctx.fillText(String(Math.round(hh)).padStart(3, "0"), cx + d * px(2.3), h - px(23))
+  }
+
+  ctx.fillStyle = vsi >= 0 ? "#35ffd2" : "#ffb703"
+  ctx.font = `700 ${Math.round(px(13))}px monospace`
+  ctx.textAlign = "right"
+  ctx.fillText(`${vsi > 0 ? "+" : ""}${vsi}`, w - px(8), h - px(8))
   ctx.textAlign = "left"
-  ctx.fillText(info.ap ? "AP ENG" : "MANUAL", 62, h - 12)
   ctx.fillStyle = "#9ad8ff"
-  ctx.fillText(info.gear || "", 140, h - 12)
+  ctx.fillText(info.gear || "", px(10), h - px(8))
 
   if (info.warn) {
     ctx.fillStyle = "#c1121f"
-    ctx.fillRect(70, h - 48, w - 140, 22)
+    ctx.fillRect(w * 0.22, px(32), w * 0.56, px(22))
     ctx.fillStyle = "#fff"
-    ctx.font = "700 14px monospace"
+    ctx.font = `700 ${Math.round(px(13))}px monospace`
     ctx.textAlign = "center"
-    ctx.fillText(String(info.warn).toUpperCase(), cx, h - 33)
+    ctx.fillText(String(info.warn).toUpperCase(), cx, px(48))
+  } else if (typeof info.fuel === "number" && info.fuel < 0.18) {
+    ctx.fillStyle = info.fuel <= 0 ? "#c1121f" : "#8a5a00"
+    ctx.fillRect(w * 0.3, px(32), w * 0.4, px(20))
+    ctx.fillStyle = "#fff"
+    ctx.font = `700 ${Math.round(px(12))}px monospace`
+    ctx.textAlign = "center"
+    ctx.fillText(info.fuel <= 0 ? "FUEL" : "LOW FUEL", cx, px(46))
   }
   texture.needsUpdate = true
 }
@@ -1317,60 +1353,79 @@ function drawNd(panel, info) {
   const h = canvas.height
   const hdg = ((info.heading || 0) + 360) % 360
   const cx = w / 2
-  const cy = h * 0.56
-  ctx.fillStyle = "#04120e"
+  const cy = h * 0.62
+  const px = (n) => n * (h / 320)
+  ctx.fillStyle = "#03140f"
   ctx.fillRect(0, 0, w, h)
+
+  ctx.fillStyle = "#06281c"
+  ctx.beginPath()
+  ctx.arc(cx, cy, px(150), Math.PI, 0)
+  ctx.fill()
 
   ctx.save()
   ctx.translate(cx, cy)
   ctx.rotate((-hdg * Math.PI) / 180)
-  ctx.strokeStyle = "#1f6b4f"
-  ctx.lineWidth = 1.5
-  for (const r of [36, 72, 108]) {
+  ctx.strokeStyle = "#1d6b4a"
+  ctx.lineWidth = px(1.4)
+  for (const r of [px(46), px(92), px(138)]) {
     ctx.beginPath()
     ctx.arc(0, 0, r, 0, Math.PI * 2)
     ctx.stroke()
   }
+  ctx.strokeStyle = "rgba(53,255,210,0.35)"
   ctx.beginPath()
-  ctx.moveTo(0, -120)
-  ctx.lineTo(0, 120)
-  ctx.moveTo(-120, 0)
-  ctx.lineTo(120, 0)
+  ctx.moveTo(0, 0)
+  ctx.lineTo(0, -px(150))
   ctx.stroke()
-  ctx.fillStyle = "#9ad8ff"
-  ctx.font = "700 13px monospace"
+  ctx.fillStyle = "#b7fff0"
+  ctx.font = `700 ${Math.round(px(13))}px monospace`
   ctx.textAlign = "center"
   const labels = ["N", "3", "6", "E", "12", "15", "S", "21", "24", "W", "30", "33"]
   for (let i = 0; i < 12; i += 1) {
     const a = (i / 12) * Math.PI * 2
-    const x = Math.sin(a) * 118
-    const y = -Math.cos(a) * 118
-    ctx.fillText(labels[i], x, y + 4)
+    ctx.fillText(labels[i], Math.sin(a) * px(124), -Math.cos(a) * px(124) + px(4))
   }
+  ctx.strokeStyle = "#d456ff"
+  ctx.lineWidth = px(3)
+  ctx.beginPath()
+  ctx.moveTo(0, px(8))
+  ctx.lineTo(px(18), -px(70))
+  ctx.lineTo(px(8), -px(130))
+  ctx.stroke()
   ctx.restore()
 
-  ctx.fillStyle = "#35ffd2"
+  ctx.fillStyle = "#071610"
   ctx.beginPath()
-  ctx.moveTo(cx, cy - 12)
-  ctx.lineTo(cx - 9, cy + 12)
-  ctx.lineTo(cx + 9, cy + 12)
+  ctx.moveTo(cx, cy - px(18))
+  ctx.lineTo(cx - px(12), cy + px(16))
+  ctx.lineTo(cx, cy + px(8))
+  ctx.lineTo(cx + px(12), cy + px(16))
   ctx.closePath()
   ctx.fill()
+  ctx.strokeStyle = "#35ffd2"
+  ctx.lineWidth = px(2)
+  ctx.stroke()
 
   const thr = Math.round((info.throttle || 0) * 100)
   const vsi = Math.round(info.vsi || 0)
+  ctx.fillStyle = "#0a1c16"
+  ctx.fillRect(0, 0, w, px(28))
   ctx.fillStyle = "#ffb703"
-  ctx.font = "700 15px monospace"
+  ctx.font = `700 ${Math.round(px(15))}px monospace`
   ctx.textAlign = "left"
-  ctx.fillText(`TRK ${String(Math.round(hdg)).padStart(3, "0")}`, 12, 22)
-  ctx.fillText(`N1 ${thr}%`, 12, 42)
-  ctx.fillText(`VS ${vsi > 0 ? "+" : ""}${vsi}`, 12, 62)
-  ctx.fillStyle = "#9ad8ff"
-  ctx.fillText(info.gear || "GEAR", 12, h - 16)
-  ctx.fillStyle = "#c8d2de"
-  ctx.font = "700 12px monospace"
+  ctx.fillText(`TRK ${String(Math.round(hdg)).padStart(3, "0")}`, px(12), px(20))
+  ctx.fillStyle = "#35ffd2"
   ctx.textAlign = "right"
-  ctx.fillText("40 NM", w - 12, 22)
+  ctx.fillText(`${thr}% N1`, w - px(12), px(20))
+  ctx.fillStyle = "#9ad8ff"
+  ctx.font = `700 ${Math.round(px(13))}px monospace`
+  ctx.textAlign = "left"
+  ctx.fillText(`VS ${vsi > 0 ? "+" : ""}${vsi}`, px(12), h - px(14))
+  ctx.fillText(info.gear || "GEAR", px(120), h - px(14))
+  ctx.textAlign = "right"
+  ctx.fillStyle = "#c8d2de"
+  ctx.fillText("40 NM", w - px(12), h - px(14))
   texture.needsUpdate = true
 }
 
@@ -1378,60 +1433,641 @@ function drawEicas(panel, info) {
   const { ctx, canvas, texture } = panel
   const w = canvas.width
   const h = canvas.height
+  const px = (n) => n * (h / 320)
   const thr = info.throttle || 0
-  const n1 = Math.round(thr * 98 + 18)
-  const egt = Math.round(420 + thr * 380)
-  const ff = Math.round(800 + thr * 4200)
+  const n1 = Math.round(thr * 92 + 22)
+  const egt = Math.round(380 + thr * 420)
+  const ff = Math.round(640 + thr * 4800)
   const flap = Math.round((info.flap || 0) * 40)
-  ctx.fillStyle = "#061018"
+  const engines = Math.max(1, Math.min(4, info.engines || 2))
+  ctx.fillStyle = "#071018"
   ctx.fillRect(0, 0, w, h)
+  ctx.fillStyle = "#102033"
+  ctx.fillRect(0, 0, w, px(26))
   ctx.fillStyle = "#9ad8ff"
-  ctx.font = "700 14px monospace"
+  ctx.font = `700 ${Math.round(px(14))}px monospace`
   ctx.textAlign = "center"
-  ctx.fillText("EICAS", w / 2, 20)
+  ctx.fillText("ENGINE  ·  STATUS", w / 2, px(18))
 
-  const engines = info.engines || 2
-  const gap = w / (engines + 1)
+  const gap = w / engines
   for (let i = 0; i < engines; i += 1) {
-    const x = gap * (i + 1)
-    const jitter = ((i % 2) - 0.5) * 1.5
-    const val = THREE.MathUtils.clamp(n1 + jitter, 0, 105)
-    ctx.strokeStyle = "#1f3d55"
-    ctx.lineWidth = 8
-    ctx.beginPath()
-    ctx.arc(x, 78, 28, Math.PI * 0.75, Math.PI * 2.25)
-    ctx.stroke()
-    ctx.strokeStyle = val > 95 ? "#ff2d2d" : "#35ffd2"
-    ctx.beginPath()
-    ctx.arc(x, 78, 28, Math.PI * 0.75, Math.PI * 0.75 + (val / 100) * Math.PI * 1.5)
-    ctx.stroke()
+    const x = gap * i + gap * 0.5
+    const jitter = ((i % 2) - 0.5) * 1.4
+    const val = THREE.MathUtils.clamp(n1 + jitter, 0, 104)
+    const top = px(44)
+    const barH = px(110)
+    ctx.fillStyle = "#0c1824"
+    ctx.fillRect(x - px(16), top, px(32), barH)
+    ctx.fillStyle = val > 96 ? "#ff2d2d" : "#35ffd2"
+    const filled = barH * (val / 104)
+    ctx.fillRect(x - px(16), top + barH - filled, px(32), filled)
+    ctx.strokeStyle = "#8fb4cc"
+    ctx.strokeRect(x - px(16), top, px(32), barH)
     ctx.fillStyle = "#f6f1e4"
-    ctx.font = "700 16px monospace"
-    ctx.fillText(String(Math.round(val)), x, 82)
+    ctx.font = `700 ${Math.round(px(16))}px monospace`
+    ctx.fillText(String(Math.round(val)), x, top + barH + px(22))
     ctx.fillStyle = "#9ad8ff"
-    ctx.font = "700 11px monospace"
-    ctx.fillText(`N1`, x, 118)
-    ctx.fillText(`E${i + 1}`, x, 48)
+    ctx.font = `700 ${Math.round(px(12))}px monospace`
+    ctx.fillText(`N1  E${i + 1}`, x, top + barH + px(40))
+    ctx.fillStyle = "#ffb703"
+    ctx.fillText(`${egt + i * 6}`, x, top + barH + px(58))
   }
 
   ctx.textAlign = "left"
-  ctx.fillStyle = "#ffb703"
-  ctx.font = "700 13px monospace"
-  ctx.fillText(`EGT  ${egt}°C`, 16, 150)
-  ctx.fillText(`FF   ${ff} PPH`, 16, 170)
+  ctx.font = `700 ${Math.round(px(13))}px monospace`
+  ctx.fillStyle = "#d6ecff"
+  ctx.fillText(`FF  ${ff} PPH`, px(14), h - px(78))
+  ctx.fillText(`EGT ${egt}°C`, px(14), h - px(60))
   ctx.fillStyle = "#9ad8ff"
-  ctx.fillText(`FLAP ${flap}`, 16, 198)
-  ctx.fillText(info.gear || "GEAR —", 16, 218)
-  ctx.fillText(`SPOIL ${(info.spoiler || 0) > 0.2 ? "ARM" : "RET"}`, 16, 238)
+  ctx.fillText(`FLAP ${flap}`, px(14), h - px(40))
+  ctx.fillText(info.gear || "GEAR —", px(14), h - px(22))
+  ctx.fillStyle = (info.spoiler || 0) > 0.2 ? "#ffb703" : "#6d7c8a"
+  ctx.textAlign = "right"
+  ctx.fillText((info.spoiler || 0) > 0.2 ? "SPEEDBRAKE" : "SPOILERS IN", w - px(14), h - px(22))
+  const fuelQty = info.fuel == null ? 1 : info.fuel
+  ctx.fillStyle = fuelQty <= 0 ? "#ff4d4d" : fuelQty < 0.18 ? "#ffb703" : "#35ffd2"
+  ctx.fillText(`FUEL ${Math.round(fuelQty * 100)}%`, w - px(14), h - px(44))
+
+  const gearDown = String(info.gear || "").includes("DN")
+  ctx.textAlign = "center"
+  for (let i = 0; i < 3; i += 1) {
+    const x = w * 0.62 + i * px(28)
+    ctx.fillStyle = gearDown ? "#35ffd2" : "#243140"
+    ctx.fillRect(x, h - px(78), px(18), px(18))
+    ctx.strokeStyle = "#9ad8ff"
+    ctx.strokeRect(x, h - px(78), px(18), px(18))
+  }
+
   if (info.warn) {
     ctx.fillStyle = "#c1121f"
-    ctx.fillRect(12, h - 36, w - 24, 24)
+    ctx.fillRect(px(12), px(30), w - px(24), px(22))
     ctx.fillStyle = "#fff"
+    ctx.font = `700 ${Math.round(px(13))}px monospace`
     ctx.textAlign = "center"
-    ctx.font = "700 13px monospace"
-    ctx.fillText(String(info.warn).toUpperCase(), w / 2, h - 19)
+    ctx.fillText(String(info.warn).toUpperCase(), w / 2, px(46))
   }
   texture.needsUpdate = true
+}
+
+function cabinMat(color, roughness = 0.72, metalness = 0.08, emissive = null, emissiveIntensity = 0) {
+  const material = new THREE.MeshStandardMaterial({ color, roughness, metalness })
+  if (emissive != null) {
+    material.emissive = new THREE.Color(emissive)
+    material.emissiveIntensity = emissiveIntensity
+  }
+  return material
+}
+
+/** Fit a tube behind the flight deck without punching out of the fuselage. */
+function cabinShell(def, seat) {
+  const airliner = ["tube", "jumbo", "biz", "concorde", "herc"].includes(def.profile)
+  const regional = def.profile === "twin"
+  const small = !airliner && !regional
+  const width = Math.min(
+    def.radius * (airliner ? 1.62 : regional ? 1.48 : 1.2),
+    airliner ? 5.8 : regional ? 2.8 : 1.35
+  )
+  const floorY = seat.y - (small ? 0.38 : 0.56)
+  const ceilMax = def.radius * (airliner ? 0.9 : 0.78)
+  const height = THREE.MathUtils.clamp(ceilMax - floorY, small ? 0.72 : 1.35, airliner ? 2.35 : 1.65)
+  const frontZ = seat.z - (small ? 0.48 : 1.02)
+  const minLen = small ? 1.05 : 2.4
+  const aftBudget = Math.max(minLen, def.length * (airliner ? 0.5 : regional ? 0.34 : 0.24))
+  const length = THREE.MathUtils.clamp(frontZ + def.length * 0.34, minLen, aftBudget)
+  return {
+    airliner,
+    regional,
+    small,
+    biz: def.profile === "biz",
+    width: Math.max(0.9, width),
+    height,
+    floorY,
+    frontZ,
+    backZ: frontZ - length,
+    length,
+  }
+}
+
+function seatColumns(width) {
+  const groups = width < 1.65 ? [1, 1]
+    : width < 2.55 ? [2, 2]
+      : width < 3.55 ? [3, 3]
+        : width < 4.7 ? [2, 4, 2]
+          : [3, 4, 3]
+  const seatW = Math.min(0.48, width * 0.16)
+  const gap = seatW * 0.12
+  const aisle = THREE.MathUtils.clamp(width * 0.14, 0.34, 0.62)
+  const blocks = groups.map((n) => n * seatW + Math.max(0, n - 1) * gap)
+  const total = blocks.reduce((sum, block) => sum + block, 0) + aisle * (groups.length - 1)
+  const scale = total > width * 0.9 ? (width * 0.9) / total : 1
+  let cursor = -total * scale * 0.5
+  const xs = []
+  groups.forEach((n, index) => {
+    const block = blocks[index] * scale
+    const sw = seatW * scale
+    const g = gap * scale
+    for (let i = 0; i < n; i += 1) xs.push(cursor + sw * 0.5 + i * (sw + g))
+    cursor += block + aisle * scale
+  })
+  return { xs, seatW: seatW * scale }
+}
+
+/** Passenger cabin aft of the flight deck — seats, bins, windows, galley. */
+function buildPassengerCabin(def, seat) {
+  const shell = cabinShell(def, seat)
+  const group = new THREE.Group()
+  group.name = "cabin"
+  const accent = new THREE.Color(def.accent || "#1d4e89")
+  const leatherColor = shell.biz ? 0xc6a36a : 0x243044
+  const wallColor = shell.biz ? 0xf3efe6 : 0xe7eef5
+  const carpet = cabinMat(shell.biz ? 0x6d543c : 0x1e3348, 0.95, 0.02)
+  const wall = cabinMat(wallColor, 0.86, 0.02)
+  const liner = cabinMat(shell.biz ? 0xf7f4ee : 0xf4f7fb, 0.8, 0.04)
+  const leather = cabinMat(leatherColor, 0.72, 0.06)
+  const plastic = cabinMat(0x10151c, 0.45, 0.25)
+  const binMat = cabinMat(shell.biz ? 0xd7c4a3 : 0xd5dee8, 0.55, 0.12)
+  const metal = cabinMat(0xb7c0c8, 0.32, 0.72)
+  const windowMat = cabinMat(0x9fd4ff, 0.2, 0.05, 0x8ec8ff, 0.35)
+  const lightMat = cabinMat(0xfff4d2, 0.4, 0.1, 0xfff1c2, 0.9)
+  const exitMat = cabinMat(0x12301c, 0.45, 0.1, 0x39e07a, 0.7)
+
+  const { width, height, floorY, frontZ, backZ, length } = shell
+  const midZ = (frontZ + backZ) * 0.5
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(width, 0.05, length), carpet)
+  floor.position.set(0, floorY, midZ)
+  const runner = new THREE.Mesh(
+    new THREE.BoxGeometry(Math.min(0.62, width * 0.28), 0.012, length * 0.92),
+    cabinMat(shell.biz ? 0x8a6a45 : 0x2c4a66, 1, 0)
+  )
+  runner.position.set(0, floorY + 0.03, midZ)
+  const ceiling = new THREE.Mesh(new THREE.BoxGeometry(width * 0.96, 0.05, length), liner)
+  ceiling.position.set(0, floorY + height, midZ)
+  const strip = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 0.02, length * 0.92),
+    lightMat
+  )
+  strip.position.set(0, floorY + height - 0.04, midZ)
+  group.add(floor, runner, ceiling, strip)
+
+  for (const side of [-1, 1]) {
+    const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.05, height, length), wall)
+    sideWall.position.set(side * width * 0.5, floorY + height * 0.5, midZ)
+    const bin = new THREE.Mesh(new THREE.BoxGeometry(width * 0.16, height * 0.16, length * 0.9), binMat)
+    bin.position.set(side * width * 0.34, floorY + height * 0.78, midZ)
+    group.add(sideWall, bin)
+  }
+
+  // Forward bulkhead with a doorway so the cockpit can see into the cabin.
+  const doorW = Math.min(0.78, width * 0.42)
+  const bulkH = height * 0.92
+  for (const side of [-1, 1]) {
+    const panelW = (width - doorW) * 0.5
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(panelW, bulkH, 0.05), wall)
+    panel.position.set(side * (doorW * 0.5 + panelW * 0.5), floorY + bulkH * 0.5, frontZ)
+    group.add(panel)
+  }
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(doorW, height * 0.16, 0.05), wall)
+  lintel.position.set(0, floorY + height * 0.84, frontZ)
+  const rear = new THREE.Mesh(new THREE.BoxGeometry(width, height, 0.05), wall)
+  rear.position.set(0, floorY + height * 0.5, backZ)
+  group.add(lintel, rear)
+
+  if (!shell.small) {
+    const logo = canvasTexture((ctx, w, h) => {
+      ctx.fillStyle = "#f4f7fb"
+      ctx.fillRect(0, 0, w, h)
+      ctx.fillStyle = `#${accent.getHexString()}`
+      ctx.fillRect(0, 0, w, 18)
+      ctx.font = "700 54px Arial"
+      ctx.textAlign = "center"
+      ctx.textBaseline = "middle"
+      ctx.fillText(AIRLINE_NAME.toUpperCase(), w / 2, h * 0.48)
+      ctx.font = "600 22px Arial"
+      ctx.fillStyle = "#5c6b7a"
+      ctx.fillText(shell.biz ? "CLUB CABIN" : "PLEASE STOW BAGS", w / 2, h * 0.74)
+    }, 512, 256)
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(Math.min(1.4, width * 0.7), 0.48),
+      new THREE.MeshBasicMaterial({ map: logo })
+    )
+    sign.position.set(0, floorY + height * 0.58, frontZ - 0.04)
+    group.add(sign)
+  }
+
+  const { xs, seatW } = seatColumns(width)
+  const pitch = shell.small ? 0.72 : shell.biz ? 1.15 : shell.airliner ? 0.88 : 0.82
+  const rowStart = frontZ - (shell.small ? 0.45 : 1.15)
+  const rowEnd = backZ + (shell.small ? 0.28 : 0.85)
+  const rows = THREE.MathUtils.clamp(Math.floor((rowStart - rowEnd) / pitch), 1, shell.small ? 2 : 28)
+  const count = rows * xs.length
+  const cushion = new THREE.InstancedMesh(new THREE.BoxGeometry(seatW * 0.92, 0.1, 0.44), leather, count)
+  const backs = new THREE.InstancedMesh(new THREE.BoxGeometry(seatW * 0.92, 0.46, 0.07), leather, count)
+  const heads = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(seatW * 0.55, 0.12, 0.06),
+    cabinMat(accent, 0.6, 0.08),
+    count
+  )
+  const windows = new THREE.InstancedMesh(new THREE.BoxGeometry(0.02, height * 0.22, 0.28), windowMat, rows * 2)
+  const dummy = new THREE.Object3D()
+  let index = 0
+  let windowIndex = 0
+  for (let row = 0; row < rows; row += 1) {
+    const z = rowStart - row * pitch
+    xs.forEach((x) => {
+      dummy.position.set(x, floorY + 0.28, z)
+      dummy.rotation.set(0, 0, 0)
+      dummy.scale.set(1, 1, 1)
+      dummy.updateMatrix()
+      cushion.setMatrixAt(index, dummy.matrix)
+      dummy.position.set(x, floorY + 0.56, z - 0.18)
+      dummy.rotation.x = -0.16
+      dummy.updateMatrix()
+      backs.setMatrixAt(index, dummy.matrix)
+      dummy.position.set(x, floorY + 0.82, z - 0.2)
+      dummy.rotation.x = -0.08
+      dummy.updateMatrix()
+      heads.setMatrixAt(index, dummy.matrix)
+      index += 1
+    })
+    for (const side of [-1, 1]) {
+      dummy.position.set(side * (width * 0.5 - 0.02), floorY + height * 0.48, z)
+      dummy.rotation.set(0, 0, 0)
+      dummy.updateMatrix()
+      windows.setMatrixAt(windowIndex, dummy.matrix)
+      windowIndex += 1
+    }
+  }
+  cushion.instanceMatrix.needsUpdate = true
+  backs.instanceMatrix.needsUpdate = true
+  heads.instanceMatrix.needsUpdate = true
+  windows.instanceMatrix.needsUpdate = true
+  group.add(cushion, backs, heads, windows)
+
+  const exits = []
+  if (!shell.small) {
+    for (const side of [-1, 1]) {
+      const exit = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.1, 0.28), exitMat)
+      exit.position.set(side * (width * 0.48), floorY + height * 0.9, frontZ - 0.35)
+      group.add(exit)
+      exits.push(exit)
+      const aft = exit.clone()
+      aft.position.z = backZ + 0.4
+      group.add(aft)
+      exits.push(aft)
+    }
+    const galley = new THREE.Mesh(new THREE.BoxGeometry(width * 0.28, height * 0.55, 0.42), plastic)
+    galley.position.set(-width * 0.3, floorY + height * 0.28, frontZ - 0.4)
+    const cart = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.7, 0.45), metal)
+    cart.position.set(width * 0.28, floorY + 0.4, frontZ - 0.45)
+    group.add(galley, cart)
+  }
+
+  const eyeZ = frontZ - Math.min(shell.small ? 0.35 : 1.35, length * 0.28)
+  return {
+    group,
+    view: {
+      eye: new THREE.Vector3(0, floorY + Math.min(1.45, height * 0.62), eyeZ),
+    },
+    animate(now) {
+      const pulse = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(now * 0.004))
+      for (const exit of exits) exit.material.emissiveIntensity = pulse
+      strip.material.emissiveIntensity = 0.55 + 0.25 * Math.sin(now * 0.002)
+    },
+  }
+}
+
+function fedexLabel(title, detail, orange) {
+  return canvasTexture((ctx, w, h) => {
+    ctx.fillStyle = orange ? "#FF6600" : "#4D148C"
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = orange ? "#4D148C" : "#FF6600"
+    ctx.fillRect(0, 0, w, h * 0.1)
+    ctx.fillRect(0, h * 0.9, w, h * 0.1)
+    ctx.fillStyle = "#ffffff"
+    ctx.font = "700 72px Arial"
+    ctx.textAlign = "left"
+    ctx.textBaseline = "alphabetic"
+    ctx.fillText("FedEx", 36, h * 0.34)
+    ctx.fillStyle = orange ? "#3b1168" : "#ffe0c2"
+    ctx.font = "700 36px Arial"
+    ctx.fillText(title, 36, h * 0.5)
+    ctx.fillStyle = "#ffffff"
+    ctx.font = "600 26px Arial"
+    ctx.fillText(detail, 36, h * 0.64)
+    ctx.fillStyle = "#ffffff"
+    let x = 36
+    for (let i = 0; i < 48; i += 1) {
+      const bar = (i % 4 === 0) ? 7 : 3
+      ctx.fillRect(x, h * 0.72, bar, h * 0.12)
+      x += bar + 3
+    }
+  }, 512, 512)
+}
+
+/**
+ * MD-11F main deck: roller floor, branded ULDs, a scanning laser,
+ * and a sort hologram. This is the one freighter interior.
+ */
+function buildFedexCargo(def, seat) {
+  const shell = cabinShell(def, seat)
+  const group = new THREE.Group()
+  group.name = "cabin"
+  const width = Math.min(Math.max(shell.width, def.radius * 1.7), 5.5)
+  const height = Math.min(Math.max(shell.height, 2.15), 2.55)
+  const { floorY, frontZ, backZ, length } = shell
+  const midZ = (frontZ + backZ) * 0.5
+  const purple = cabinMat(0x4d148c, 0.45, 0.22, 0x2a0848, 0.18)
+  const orange = cabinMat(0xff6600, 0.42, 0.18, 0xff6600, 0.22)
+  const dark = cabinMat(0x140c1c, 0.55, 0.35)
+  const steel = cabinMat(0x8d97a3, 0.28, 0.82)
+  const warn = cabinMat(0x141018, 0.7, 0.1)
+
+  const floorMap = canvasTexture((ctx, w, h) => {
+    ctx.fillStyle = "#120814"
+    ctx.fillRect(0, 0, w, h)
+    ctx.strokeStyle = "#3a2450"
+    ctx.lineWidth = 2
+    for (let x = 0; x < w; x += 28) {
+      ctx.beginPath()
+      ctx.moveTo(x, 0)
+      ctx.lineTo(x, h)
+      ctx.stroke()
+    }
+    ctx.fillStyle = "#FF6600"
+    ctx.fillRect(w * 0.46, 0, w * 0.08, h)
+    ctx.fillStyle = "#4D148C"
+    ctx.fillRect(0, 0, 18, h)
+    ctx.fillRect(w - 18, 0, 18, h)
+    ctx.fillStyle = "rgba(255,255,255,0.85)"
+    ctx.font = "700 42px Arial"
+    ctx.textAlign = "center"
+    for (let y = 80; y < h; y += 220) ctx.fillText("WALK  ·  FEDEX", w / 2, y)
+  }, 256, 1024)
+  floorMap.wrapS = THREE.RepeatWrapping
+  floorMap.wrapT = THREE.RepeatWrapping
+  floorMap.repeat.set(1, Math.max(2, length / 6))
+  const floorMat = cabinMat(0xffffff, 0.35, 0.55)
+  floorMat.map = floorMap
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(width, 0.06, length), floorMat)
+  floor.position.set(0, floorY, midZ)
+  group.add(floor)
+
+  const rollers = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(0.045, 8, 6),
+    steel,
+    Math.max(8, Math.floor(length / 0.55) * 6)
+  )
+  const dummy = new THREE.Object3D()
+  let roller = 0
+  for (let z = frontZ - 0.4; z > backZ + 0.4 && roller < rollers.count; z -= 0.55) {
+    for (const x of [-width * 0.28, -width * 0.16, width * 0.16, width * 0.28]) {
+      if (roller >= rollers.count) break
+      dummy.position.set(x, floorY + 0.06, z)
+      dummy.rotation.set(0, 0, 0)
+      dummy.scale.set(1, 0.45, 1)
+      dummy.updateMatrix()
+      rollers.setMatrixAt(roller, dummy.matrix)
+      roller += 1
+    }
+  }
+  rollers.count = roller
+  rollers.instanceMatrix.needsUpdate = true
+  group.add(rollers)
+
+  for (const side of [-1, 1]) {
+    const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.06, height, length), dark)
+    sideWall.position.set(side * width * 0.5, floorY + height * 0.5, midZ)
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.16, length), orange)
+    stripe.position.set(side * (width * 0.5 - 0.04), floorY + height * 0.55, midZ)
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, length * 0.96), purple)
+    rail.position.set(side * width * 0.42, floorY + 0.18, midZ)
+    group.add(sideWall, stripe, rail)
+  }
+  const ceiling = new THREE.Mesh(new THREE.BoxGeometry(width * 0.98, 0.05, length), cabinMat(0x1a1024, 0.6, 0.2))
+  ceiling.position.set(0, floorY + height, midZ)
+  const ledL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.025, length * 0.94), purple)
+  ledL.material = cabinMat(0x4d148c, 0.3, 0.1, 0xb44dff, 1.4)
+  ledL.position.set(-width * 0.22, floorY + height - 0.03, midZ)
+  const ledR = ledL.clone()
+  ledR.material = cabinMat(0xff6600, 0.3, 0.1, 0xff6600, 1.15)
+  ledR.position.x = width * 0.22
+  group.add(ceiling, ledL, ledR)
+
+  const bulkMap = canvasTexture((ctx, w, h) => {
+    ctx.fillStyle = "#1a0a28"
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = "#FF6600"
+    ctx.fillRect(0, 0, w, 28)
+    ctx.fillStyle = "#ffffff"
+    ctx.font = "700 78px Arial"
+    ctx.textAlign = "center"
+    ctx.fillText("FedEx", w / 2, h * 0.28)
+    ctx.fillStyle = "#FF6600"
+    ctx.font = "700 36px Arial"
+    ctx.fillText("EXPRESS  ·  MAIN DECK", w / 2, h * 0.42)
+    ctx.fillStyle = "#d7c4ff"
+    ctx.font = "600 28px monospace"
+    const lines = ["N601FE   MD-11F", "MEM ✈ WORLD SORT", "AOG   COLD   PRIORITY", "SCAN LANE  LIVE"]
+    lines.forEach((line, i) => ctx.fillText(line, w / 2, h * 0.56 + i * 42))
+  }, 1024, 512)
+  const bulk = new THREE.Mesh(
+    new THREE.BoxGeometry(width, height, 0.08),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, metalness: 0.12, map: bulkMap })
+  )
+  bulk.position.set(0, floorY + height * 0.5, frontZ)
+  const rearMap = canvasTexture((ctx, w, h) => {
+    for (let y = 0; y < h; y += 36) {
+      ctx.fillStyle = (y / 36) % 2 ? "#FF6600" : "#141018"
+      ctx.fillRect(0, y, w, 36)
+    }
+    ctx.fillStyle = "#ffffff"
+    ctx.font = "700 64px Arial"
+    ctx.textAlign = "center"
+    ctx.fillText("9G BARRIER", w / 2, h * 0.46)
+    ctx.font = "700 28px Arial"
+    ctx.fillText("DO NOT LOAD AFT OF LINE", w / 2, h * 0.62)
+  }, 512, 512)
+  const barrier = new THREE.Mesh(
+    new THREE.BoxGeometry(width * 0.96, height * 0.82, 0.06),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, map: rearMap, roughness: 0.55, metalness: 0.1 })
+  )
+  barrier.position.set(0, floorY + height * 0.42, backZ)
+  group.add(bulk, barrier)
+
+  const unitW = Math.min(1.7, width * 0.36)
+  const unitH = Math.min(2.05, height * 0.78)
+  const unitL = 2.35
+  const gap = 0.22
+  const sideX = unitW * 0.5 + 0.38
+  const cargoRows = THREE.MathUtils.clamp(Math.floor((length - 3.2) / (unitL + gap)), 4, 14)
+  const faces = [
+    fedexLabel("PRIORITY", "OVERNIGHT  ·  MEM", false),
+    fedexLabel("COLD CHAIN", "2–8°C  ·  PHARMA", true),
+    fedexLabel("HIGH VALUE", "SEALED  ·  AOG", false),
+    fedexLabel("EXPRESS", "SORT  ·  IND", true),
+  ]
+  const strobes = []
+  const firstZ = frontZ - 1.7
+  for (let row = 0; row < cargoRows; row += 1) {
+    const z = firstZ - row * (unitL + gap)
+    if (z - unitL * 0.5 < backZ + 0.8) break
+    for (const side of [-1, 1]) {
+      const orangeSide = (row + (side < 0 ? 0 : 1)) % 2 === 0
+      const open = row === 1 && side > 0
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.4,
+        metalness: 0.22,
+        emissive: orangeSide ? 0x5a2200 : 0x1a0530,
+        emissiveIntensity: 0.18,
+        map: faces[(row + (side > 0 ? 1 : 0)) % faces.length],
+      })
+      const body = new THREE.Mesh(new THREE.BoxGeometry(unitW, unitH, unitL), bodyMat)
+      body.position.set(side * sideX, floorY + unitH * 0.5 + 0.08, z)
+      group.add(body)
+      const frame = new THREE.Mesh(
+        new THREE.BoxGeometry(unitW + 0.06, 0.06, unitL + 0.04),
+        orangeSide ? purple : orange
+      )
+      frame.position.set(side * sideX, floorY + unitH + 0.1, z)
+      group.add(frame)
+      const lamp = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 0.08, 0.08),
+        cabinMat(0xffffff, 0.3, 0.2, orangeSide ? 0xff6600 : 0xd9a6ff, 0.4)
+      )
+      lamp.position.set(side * sideX, floorY + unitH + 0.16, z + unitL * 0.4)
+      group.add(lamp)
+      strobes.push(lamp)
+      if (open) {
+        const cavity = new THREE.Mesh(
+          new THREE.BoxGeometry(unitW * 0.8, unitH * 0.72, 0.08),
+          cabinMat(0x07060a, 0.8, 0.1, 0x123040, 0.4)
+        )
+        cavity.position.set(side * sideX, floorY + unitH * 0.48, z + unitL * 0.5 + 0.02)
+        group.add(cavity)
+        const parcelColors = [0xf4f7fb, 0xffd60a, 0x4cc9f0, 0xff6600, 0xffffff]
+        for (let p = 0; p < 8; p += 1) {
+          const parcel = new THREE.Mesh(
+            new THREE.BoxGeometry(0.28 + (p % 3) * 0.06, 0.18 + (p % 2) * 0.08, 0.22),
+            cabinMat(parcelColors[p % parcelColors.length], 0.6, 0.08)
+          )
+          parcel.position.set(
+            side * sideX - 0.35 + (p % 4) * 0.24,
+            floorY + 0.2 + Math.floor(p / 4) * 0.28,
+            z + 0.15
+          )
+          group.add(parcel)
+        }
+      }
+    }
+  }
+
+  const archZ = frontZ - 1.15
+  for (const side of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, height * 0.92, 0.12), purple)
+    post.position.set(side * 0.55, floorY + height * 0.46, archZ)
+    group.add(post)
+  }
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.1, 0.14), orange)
+  beam.position.set(0, floorY + height * 0.9, archZ)
+  const laserMat = new THREE.MeshBasicMaterial({
+    color: 0x7af6ff,
+    transparent: true,
+    opacity: 0.45,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  })
+  const laser = new THREE.Mesh(new THREE.PlaneGeometry(width * 0.7, height * 0.7), laserMat)
+  laser.position.set(0, floorY + height * 0.42, archZ)
+  group.add(beam, laser)
+
+  const holoMap = canvasTexture((ctx, w, h) => {
+    ctx.fillStyle = "rgba(8, 20, 36, 0.92)"
+    ctx.fillRect(0, 0, w, h)
+    ctx.strokeStyle = "#7af6ff"
+    ctx.lineWidth = 6
+    ctx.strokeRect(12, 12, w - 24, h - 24)
+    ctx.fillStyle = "#7af6ff"
+    ctx.font = "700 34px monospace"
+    ctx.textAlign = "left"
+    ctx.fillText("SORT  A4  ·  LIVE", 36, 70)
+    const rows = ["MEM   142   LOADED", "IND    88   SCAN", "CDG    36   COLD", "NRT    21   AOG", "PVG    17   GOLD"]
+    ctx.font = "600 28px monospace"
+    rows.forEach((line, i) => ctx.fillText(line, 36, 130 + i * 48))
+  }, 640, 420)
+  const holo = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.15, 0.72),
+    new THREE.MeshBasicMaterial({
+      map: holoMap,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+    })
+  )
+  holo.position.set(0, floorY + 1.42, frontZ - 2.8)
+  holo.rotation.y = Math.PI
+  holo.userData.baseY = holo.position.y
+  group.add(holo)
+
+  const beltMap = canvasTexture((ctx, w, h) => {
+    ctx.fillStyle = "#1b1024"
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = "#FF6600"
+    for (let x = 0; x < w; x += 48) {
+      ctx.beginPath()
+      ctx.moveTo(x, h)
+      ctx.lineTo(x + 24, 0)
+      ctx.lineTo(x + 40, 0)
+      ctx.lineTo(x + 16, h)
+      ctx.fill()
+    }
+  }, 256, 64)
+  beltMap.wrapS = THREE.RepeatWrapping
+  beltMap.repeat.set(8, 1)
+  const beltMat = cabinMat(0xffffff, 0.4, 0.3)
+  beltMat.map = beltMap
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.04, Math.min(6, length * 0.35)), beltMat)
+  belt.position.set(0, floorY + 0.08, frontZ - Math.min(4.2, length * 0.22))
+  group.add(belt)
+
+  const dolly = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.12, 1.1), steel)
+  dolly.position.set(-width * 0.22, floorY + 0.16, frontZ - 2.4)
+  group.add(dolly)
+  for (let i = 0; i < 3; i += 1) {
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.28, 0.42),
+      i === 1 ? orange : purple
+    )
+    box.position.set(-width * 0.22, floorY + 0.36 + i * 0.3, frontZ - 2.4)
+    group.add(box)
+  }
+
+  const washP = new THREE.PointLight(0xb44dff, 4, 14, 1.6)
+  washP.position.set(-width * 0.2, floorY + height - 0.2, frontZ - 3)
+  const washO = new THREE.PointLight(0xff6600, 3.5, 16, 1.6)
+  washO.position.set(width * 0.15, floorY + height * 0.6, midZ)
+  const washC = new THREE.PointLight(0x7af6ff, 2.2, 8, 1.4)
+  washC.position.set(0, floorY + 1.4, archZ)
+  group.add(washP, washO, washC)
+
+  const eyeZ = frontZ - 0.7
+  return {
+    group,
+    view: { eye: new THREE.Vector3(0, floorY + 1.58, eyeZ) },
+    animate(now) {
+      const t = now * 0.001
+      laser.position.z = THREE.MathUtils.lerp(frontZ - 1.4, backZ + 1.2, (t * 0.08) % 1)
+      laser.material.opacity = 0.22 + 0.38 * (0.5 + 0.5 * Math.sin(t * 9))
+      strobes.forEach((lamp, i) => {
+        lamp.material.emissiveIntensity = Math.sin(t * 6 + i * 0.7) > 0.35 ? 2.6 : 0.2
+      })
+      beltMap.offset.x = (t * 0.35) % 1
+      holo.position.y = holo.userData.baseY + Math.sin(t * 1.6) * 0.05
+      holo.rotation.y = Math.PI + Math.sin(t * 0.6) * 0.12
+      washC.intensity = 1.4 + 1.6 * (0.5 + 0.5 * Math.sin(t * 9))
+    },
+  }
 }
 
 /** Detailed flight-deck cabin around the pilot seat. */
@@ -1465,23 +2101,18 @@ function buildCockpit(def, mats, seat) {
   office.add(floor, carpet, roof)
 
   // Nearly clear cabin glass — milky transmission was blocking the outside view.
-  const clearView = new THREE.MeshPhysicalMaterial({
-    color: 0xb8d4ea,
-    metalness: 0,
-    roughness: 0.02,
+  const clearView = new THREE.MeshBasicMaterial({
+    color: 0xd5e6f4,
     transparent: true,
-    opacity: 0.14,
-    transmission: 0.92,
-    thickness: 0.15,
+    opacity: 0.05,
     depthWrite: false,
     side: THREE.DoubleSide,
-    envMapIntensity: 0.8,
   })
 
   for (const side of [-1, 1]) {
     // Side walls leave a window cutout forward of the seat.
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.06, fighter ? 1.05 : 1.35, depth * 0.72), liner)
-    wall.position.set(side * wide * 0.49, seat.y + 0.08, seat.z - 0.12)
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.06, fighter ? 0.9 : 1.05, depth * 0.38), liner)
+    wall.position.set(side * wide * 0.49, seat.y + 0.02, seat.z - 0.48)
     office.add(wall)
     // A-pillar / windshield post
     const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.09, fighter ? 0.95 : 1.15, 0.1), mats.dark)
@@ -1500,8 +2131,8 @@ function buildCockpit(def, mats, seat) {
   }
 
   // Center windshield post + multi-pane glass (clear so runway / sky show through).
-  const centerPost = new THREE.Mesh(new THREE.BoxGeometry(0.07, fighter ? 0.55 : 0.7, 0.06), mats.dark)
-  centerPost.position.set(0, seat.y + 0.48, seat.z + depth * 0.46)
+  const centerPost = new THREE.Mesh(new THREE.BoxGeometry(0.045, fighter ? 0.28 : 0.34, 0.04), mats.dark)
+  centerPost.position.set(0, seat.y + 0.78, seat.z + depth * 0.42)
   office.add(centerPost)
   const glassH = fighter ? 0.55 : 0.72
   const paneW = dashWPane(wide, fighter)
@@ -1532,15 +2163,23 @@ function buildCockpit(def, mats, seat) {
     const back = new THREE.Mesh(new THREE.BoxGeometry(seatW * 1.02, 0.62, 0.1), leather)
     back.position.set(0, 0.32, -0.24)
     back.rotation.x = -0.12
-    const head = new THREE.Mesh(new THREE.BoxGeometry(seatW * 0.62, 0.2, 0.1), leather)
-    head.position.set(0, 0.68, -0.2)
+    const head = new THREE.Mesh(new THREE.BoxGeometry(seatW * 0.72, 0.16, 0.08), leather)
+    head.position.set(0, 0.72, -0.16)
+    const harnessL = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.55, 0.02), chrome)
+    harnessL.position.set(-seatW * 0.18, 0.32, -0.12)
+    harnessL.rotation.z = 0.18
+    const harnessR = harnessL.clone()
+    harnessR.position.x = seatW * 0.18
+    harnessR.rotation.z = -0.18
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(seatW * 0.7, 0.03, 0.02), chrome)
+    belt.position.set(0, 0.16, 0.22)
     const armL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 0.32), soft)
     armL.position.set(-seatW * 0.58, 0.18, 0.02)
     const armR = armL.clone()
     armR.position.x = seatW * 0.58
     const rails = new THREE.Mesh(new THREE.BoxGeometry(seatW * 0.9, 0.03, 0.7), chrome)
     rails.position.set(0, -0.14, -0.05)
-    group.add(base, cushion, bolsterL, bolsterR, back, head, armL, armR, rails)
+    group.add(base, cushion, bolsterL, bolsterR, back, head, harnessL, harnessR, belt, armL, armR, rails)
     group.position.set(x, seat.y - 0.1, seat.z)
     return group
   }
@@ -1549,50 +2188,116 @@ function buildCockpit(def, mats, seat) {
 
   const dashW = wide * 0.94
   // Lower glare shield so the horizon stays visible above the panel.
-  const glare = new THREE.Mesh(new THREE.BoxGeometry(dashW, 0.08, 0.48), plastic)
-  glare.position.set(0, seat.y + 0.18, seat.z + 0.78)
-  glare.rotation.x = -0.38
-  const glareLip = new THREE.Mesh(new THREE.BoxGeometry(dashW * 1.01, 0.03, 0.06), bezel)
-  glareLip.position.set(0, seat.y + 0.22, seat.z + 0.98)
-  const dash = new THREE.Mesh(new THREE.BoxGeometry(dashW, 0.5, 0.42), plastic)
-  dash.position.set(0, seat.y - 0.02, seat.z + 0.74)
+  const glare = new THREE.Mesh(new THREE.BoxGeometry(dashW, 0.035, 0.14), plastic)
+  glare.position.set(0, seat.y + 0.5, seat.z + 0.52)
+  glare.rotation.x = -0.35
+  const glareLip = new THREE.Mesh(new THREE.BoxGeometry(dashW * 1.01, 0.018, 0.028), bezel)
+  glareLip.position.set(0, seat.y + 0.52, seat.z + 0.58)
+  const dash = new THREE.Mesh(new THREE.BoxGeometry(dashW, 0.22, 0.34), plastic)
+  dash.position.set(0, seat.y - 0.32, seat.z + 0.48)
   // MCP mode-control strip under the glare
-  const mcp = new THREE.Mesh(new THREE.BoxGeometry(dashW * 0.72, 0.06, 0.12), bezel)
-  mcp.position.set(0, seat.y + 0.14, seat.z + 0.92)
-  office.add(glare, glareLip, dash, mcp)
+  const mcpMap = canvasTexture((ctx, w, h) => {
+    ctx.fillStyle = "#10141a"
+    ctx.fillRect(0, 0, w, h)
+    const cells = ["SPD", "LNAV", "VNAV", "HDG", "ALT", "V/S", "APP", "LOC"]
+    const cw = w / cells.length
+    cells.forEach((name, i) => {
+      const x = i * cw
+      ctx.fillStyle = "#0c141c"
+      ctx.fillRect(x + 5, 8, cw - 10, h - 16)
+      ctx.strokeStyle = "#314050"
+      ctx.strokeRect(x + 5, 8, cw - 10, h - 16)
+      ctx.fillStyle = "#35ffd2"
+      ctx.font = "700 28px monospace"
+      ctx.textAlign = "center"
+      ctx.fillText(name, x + cw / 2, h * 0.48)
+      ctx.fillStyle = "#7d8fa3"
+      ctx.font = "600 16px monospace"
+      ctx.fillText("---", x + cw / 2, h * 0.78)
+    })
+  }, 1024, 128)
+  const mcpBoard = new THREE.Mesh(new THREE.BoxGeometry(dashW * 0.9, 0.045, 0.1), bezel)
+  mcpBoard.position.set(0, seat.y + 0.4, seat.z + 0.6)
+  mcpBoard.rotation.x = -0.5
+  const mcpFace = new THREE.Mesh(
+    new THREE.PlaneGeometry(dashW * 0.86, 0.085),
+    new THREE.MeshBasicMaterial({ map: mcpMap })
+  )
+  mcpFace.rotation.x = -Math.PI / 2
+  mcpFace.position.y = 0.028
+  mcpBoard.add(mcpFace)
+  office.add(glare, glareLip, dash, mcpBoard)
 
   const pfd = makePfdTexture()
   const nd = makePfdTexture()
-  const eicas = makePanelTexture(320)
+  const eicas = makePanelTexture(640)
   drawPfd(pfd, { bank: 0, pitch: 0, speed: 0, alt: 0, heading: 0 })
   drawNd(nd, { throttle: 0, vsi: 0, gear: "GEAR DN", heading: 0 })
   drawEicas(eicas, { throttle: 0, gear: "GEAR DN", engines: engineCount, flap: 0 })
 
-  const screenSize = fighter ? 0.3 : airliner ? 0.4 : 0.34
-  const screenY = seat.y + 0.1
-  const screenZ = seat.z + 0.95
-  const addScreen = (panel, x, y, z, scale = 1) => {
-    const frame = new THREE.Mesh(
-      new THREE.BoxGeometry(screenSize * scale + 0.04, screenSize * scale + 0.04, 0.03),
-      bezel
-    )
-    frame.position.set(x, y, z - 0.01)
+  const panel = new THREE.Group()
+  panel.position.set(0, seat.y + 0.26, seat.z + 0.62)
+  panel.rotation.x = -0.46
+  const slab = new THREE.Mesh(
+    new THREE.BoxGeometry(dashW * 0.98, fighter ? 0.42 : 0.62, 0.045),
+    plastic
+  )
+  slab.position.z = -0.03
+  panel.add(slab)
+  office.add(panel)
+
+  const addScreen = (texPanel, x, y, sw, sh) => {
+    const holder = new THREE.Group()
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(sw + 0.028, sh + 0.028, 0.016), bezel)
+    frame.position.z = -0.01
     const mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(screenSize * scale, screenSize * scale),
-      new THREE.MeshBasicMaterial({ map: panel.texture })
+      new THREE.PlaneGeometry(sw, sh),
+      new THREE.MeshBasicMaterial({ map: texPanel.texture, side: THREE.DoubleSide, toneMapped: false })
     )
-    mesh.position.set(x, y, z)
-    office.add(frame, mesh)
-    return mesh
+    mesh.rotation.y = Math.PI
+    holder.add(frame, mesh)
+    holder.position.set(x, y, 0.02)
+    panel.add(holder)
   }
-  addScreen(pfd, -dashW * (fighter ? 0.14 : 0.28), screenY, screenZ)
-  addScreen(nd, -dashW * (fighter ? -0.14 : 0.1), screenY - (airliner ? 0.02 : 0), screenZ, airliner ? 0.92 : 1)
-  if (airliner) {
-    addScreen(eicas, dashW * 0.08, screenY - 0.02, screenZ, 0.88)
-    addScreen(pfd, dashW * 0.3, screenY, screenZ, 0.95)
+  const screenW = fighter ? 0.3 : airliner ? 0.4 : 0.36
+  const screenH = screenW * 0.8
+  if (fighter) {
+    addScreen(pfd, -0.17, 0.04, screenW, screenH)
+    addScreen(nd, 0.17, 0.04, screenW, screenH)
+  } else if (airliner) {
+    addScreen(pfd, -dashW * 0.32, 0.06, screenW, screenH)
+    addScreen(nd, -dashW * 0.06, -0.01, screenW * 0.9, screenH * 0.9)
+    addScreen(eicas, dashW * 0.16, -0.01, screenW * 0.86, screenH * 0.9)
+    addScreen(pfd, dashW * 0.34, 0.06, screenW * 0.96, screenH * 0.96)
   } else {
-    addScreen(nd, dashW * 0.22, screenY, screenZ)
+    addScreen(pfd, -dashW * 0.22, 0.04, screenW, screenH)
+    addScreen(eicas, dashW * 0.2, 0.04, screenW * 0.92, screenH)
   }
+
+  const cduMap = canvasTexture((ctx, w, h) => {
+    ctx.fillStyle = "#07110c"
+    ctx.fillRect(0, 0, w, h)
+    ctx.strokeStyle = "#35ffd2"
+    ctx.strokeRect(8, 8, w - 16, h - 16)
+    ctx.fillStyle = "#35ffd2"
+    ctx.font = "700 28px monospace"
+    ctx.textAlign = "left"
+    ctx.fillText("ACT RTE 1", 24, 52)
+    ctx.font = "600 22px monospace"
+    ctx.fillText(String(def.number || "N----").slice(0, 10), 24, 92)
+    ctx.fillText(String(def.name || "DEMI").slice(0, 16), 24, 126)
+    ctx.fillText("DEP  ·  RUNWAY", 24, 168)
+    ctx.fillText("ARR  ·  RUNWAY", 24, 202)
+    ctx.fillStyle = "#ffb703"
+    ctx.fillText("<EXEC>", 24, h - 28)
+  }, 512, 320)
+  const cdu = new THREE.Mesh(
+    new THREE.PlaneGeometry(airliner ? 0.32 : 0.24, airliner ? 0.2 : 0.15),
+    new THREE.MeshBasicMaterial({ map: cduMap, side: THREE.DoubleSide, toneMapped: false })
+  )
+  cdu.rotation.x = -1.15
+  cdu.position.set(0, seat.y - 0.16, seat.z + 0.02)
+  office.add(cdu)
 
   // Standby analog cluster
   if (!fighter) {
@@ -1602,7 +2307,7 @@ function buildCockpit(def, mats, seat) {
         new THREE.MeshStandardMaterial({ color: 0x0c1016, emissive: 0x334455, emissiveIntensity: 0.4 })
       )
       dial.rotation.x = Math.PI / 2
-      dial.position.set(-dashW * 0.02 + i * 0.13, seat.y + 0.22, seat.z + 0.92)
+      dial.position.set(-0.22 + i * 0.16, seat.y - 0.02, seat.z + 0.48)
       office.add(dial)
     }
   }
@@ -1615,7 +2320,7 @@ function buildCockpit(def, mats, seat) {
       new THREE.BoxGeometry(0.1, 0.038, 0.022),
       new THREE.MeshStandardMaterial({ color: warnColors[i], emissive: warnColors[i], emissiveIntensity: 0.05 })
     )
-    lamp.position.set(-dashW * 0.32 + i * 0.12, seat.y + 0.32, seat.z + 0.9)
+    lamp.position.set(-dashW * 0.34 + i * (dashW * 0.68 / 5), seat.y + 0.4, seat.z + 0.58)
     lamp.userData.warnLabel = warnLabels[i]
     office.add(lamp)
     warnLights.push(lamp)
@@ -1631,13 +2336,20 @@ function buildCockpit(def, mats, seat) {
     column.rotation.x = Math.PI / 2
     column.position.set(0, -0.12, 0.08)
     const wheel = new THREE.Group()
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.02, 10, 24), leather)
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.018, 12, 28), leather)
     rim.rotation.x = Math.PI / 2
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.045, 12), mats.dark)
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.04, 12), mats.dark)
     hub.rotation.x = Math.PI / 2
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.025, 0.03), mats.dark)
-    bar.rotation.x = Math.PI / 2
-    wheel.add(rim, hub, bar)
+    const spokeH = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.02, 0.028), mats.dark)
+    spokeH.rotation.x = Math.PI / 2
+    const spokeV = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.2, 0.028), mats.dark)
+    spokeV.rotation.x = Math.PI / 2
+    const gripL = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.07, 8), chrome)
+    gripL.rotation.z = Math.PI / 2
+    gripL.position.x = -0.13
+    const gripR = gripL.clone()
+    gripR.position.x = 0.13
+    wheel.add(rim, hub, spokeH, spokeV, gripL, gripR)
     wheel.position.set(0, 0.02, 0)
     group.add(column, wheel)
     group.position.set(x, seat.y + 0.02, seat.z + 0.42)
@@ -1784,78 +2496,54 @@ function buildCockpit(def, mats, seat) {
 
   const buttons = COCKPIT_BUTTONS
   let bi = 0
-  const glareCols = fighter ? 9 : 12
-  const glareRows = fighter ? 2 : 3
-  for (let row = 0; row < glareRows && bi < buttons.length; row += 1) {
-    for (let col = 0; col < glareCols && bi < buttons.length; col += 1) {
-      const x = -dashW * 0.44 + (col + 0.5) * ((dashW * 0.88) / glareCols)
-      const y = seat.y + 0.3 - row * 0.055
-      const z = seat.z + 0.9 - row * 0.02
-      placeSwitch(buttons[bi], x, y, z, "pilot")
-      bi += 1
-    }
-  }
-  const dashCols = fighter ? 8 : 11
-  const dashRows = fighter ? 3 : 4
-  for (let row = 0; row < dashRows && bi < buttons.length; row += 1) {
-    for (let col = 0; col < dashCols && bi < buttons.length; col += 1) {
-      const x = -dashW * 0.42 + (col + 0.5) * ((dashW * 0.84) / dashCols)
-      const y = seat.y + 0.08 - row * 0.048
-      placeSwitch(buttons[bi], x, y, seat.z + 0.93, "pilot")
-      bi += 1
-    }
+  const glareCount = Math.min(buttons.length, fighter ? 8 : 12)
+  for (let i = 0; i < glareCount; i += 1) {
+    const x = -dashW * 0.4 + (i + 0.5) * ((dashW * 0.8) / glareCount)
+    placeSwitch(buttons[bi], x, seat.y + (fighter ? 0.24 : 0.3), seat.z + 0.66, "pilot")
+    bi += 1
   }
   const ohCols = fighter ? 8 : 10
-  const ohRows = fighter ? 4 : 5
-  const ohY = seat.y + (fighter ? 0.5 : 0.66)
-  const ohSpan = wide * 0.8
+  const ohRows = fighter ? 4 : 6
+  const ohSpan = wide * 0.78
+  const ohY = seat.y + (fighter ? 0.58 : 0.82)
   for (let row = 0; row < ohRows && bi < buttons.length; row += 1) {
     for (let col = 0; col < ohCols && bi < buttons.length; col += 1) {
       const x = -ohSpan * 0.5 + (col + 0.5) * (ohSpan / ohCols)
-      const y = ohY - row * 0.05
-      const z = seat.z + 0.38 - row * 0.065
-      placeSwitch(buttons[bi], x, y, z, "down")
+      const z = seat.z - 0.08 - row * 0.06
+      placeSwitch(buttons[bi], x, ohY, z, "down")
       bi += 1
     }
   }
-  const sideRows = fighter ? 5 : 7
-  const sideCols = 2
+  const sideRows = fighter ? 6 : 8
   for (const side of [-1, 1]) {
     for (let row = 0; row < sideRows && bi < buttons.length; row += 1) {
-      for (let col = 0; col < sideCols && bi < buttons.length; col += 1) {
-        const x = side * (wide * 0.37 + col * 0.07)
-        const y = seat.y + 0.24 - row * 0.07
-        const z = seat.z + 0.52 - col * 0.08
-        placeSwitch(buttons[bi], x, y, z, side < 0 ? "left" : "right")
+      for (let col = 0; col < 2 && bi < buttons.length; col += 1) {
+        const x = side * (wide * 0.38 + col * 0.075)
+        const y = seat.y + 0.2 - row * 0.072
+        placeSwitch(buttons[bi], x, y, seat.z + 0.28, side < 0 ? "left" : "right")
         bi += 1
       }
     }
   }
-  const pedCols = 4
-  const pedRows = 5
-  for (let row = 0; row < pedRows && bi < buttons.length; row += 1) {
-    for (let col = 0; col < pedCols && bi < buttons.length; col += 1) {
-      const x = -0.14 + col * 0.09
-      const y = seat.y - 0.12
-      const z = seat.z + 0.45 - row * 0.085
-      placeSwitch(buttons[bi], x, y, z, "up")
-      bi += 1
-    }
-  }
-  let dashExtra = 0
+  let ped = 0
   while (bi < buttons.length) {
-    const col = dashExtra % dashCols
-    const row = Math.floor(dashExtra / dashCols)
-    const x = -dashW * 0.42 + (col + 0.5) * ((dashW * 0.84) / dashCols)
-    placeSwitch(buttons[bi], x, seat.y - 0.1 - row * 0.045, seat.z + 0.92, "pilot")
+    const col = ped % 4
+    const row = Math.floor(ped / 4)
+    placeSwitch(
+      buttons[bi],
+      -0.15 + col * 0.1,
+      seat.y - 0.18,
+      seat.z + 0.42 - row * 0.05,
+      "up"
+    )
     bi += 1
-    dashExtra += 1
+    ped += 1
   }
 
   const dashLight = new THREE.PointLight(0x88b4d8, 0.7, 5)
   dashLight.position.set(seatX, seat.y + 0.4, seat.z + 0.45)
-  const screenGlow = new THREE.PointLight(0x35ffd2, 0.35, 3.5)
-  screenGlow.position.set(0, seat.y + 0.12, seat.z + 0.7)
+  const screenGlow = new THREE.PointLight(0x7ec8ff, 1.1, 2.4, 1.4)
+  screenGlow.position.set(seatX || 0, seat.y + 0.22, seat.z + 0.55)
   const overheadLight = new THREE.PointLight(0xffe6c8, 0.25, 4)
   overheadLight.position.set(0, seat.y + 0.55, seat.z)
   office.add(dashLight, screenGlow, overheadLight)
@@ -1876,7 +2564,7 @@ function buildCockpit(def, mats, seat) {
     screens: { pfd, nd, eicas },
     switches,
     // Sit the eye up and forward so the clear windscreen frames the outside world.
-    eyeOffset: new THREE.Vector3(seatX, 0.56, 0.34),
+    eyeOffset: new THREE.Vector3(seatX, 0.64, 0.02),
     engineCount,
   }
 }
@@ -2983,6 +3671,14 @@ export function createAircraft(rawDef) {
   })
   root.add(office)
 
+  const cabinBuilt = def.id === "md11" ? buildFedexCargo(def, seat) : buildPassengerCabin(def, seat)
+  const cabin = cabinBuilt.group
+  cabin.visible = !useReal
+  cabin.traverse((node) => {
+    if (node.isMesh) node.frustumCulled = false
+  })
+  root.add(cabin)
+
   if (!useReal && def.spoilers && def.profile === "fighter") {
     const hinge = new THREE.Group()
     hinge.position.set(0, def.radius * 0.72, -def.length * 0.18)
@@ -3089,6 +3785,9 @@ export function createAircraft(rawDef) {
     warnLights,
     seat,
     cockpit,
+    cabin,
+    cabinView: cabinBuilt.view,
+    cabinAnim: cabinBuilt.animate,
     useReal,
     // Real GLB + kit: tire bottoms set fittedGearHeight; gear-up sits on airframe
     // (engines/belly near y≈0 after settle), not on the belly's mesh Y coordinate.
@@ -3110,13 +3809,14 @@ export function createAircraft(rawDef) {
     noseT: 0,
     controls: { gear: 1, flapStep: 0, spoilers: 0, doors: 0, cargo: 0, nose: 0, lights: 0 },
     setCockpit(on) {
-      // Show the flight deck; hide only the near fuselage shell that would plug
-      // the windshield. Keep wings / engines / gear so you still read the plane
-      // against the outside world.
+      // Show the flight deck and cabin; hide only the near fuselage shell that
+      // would plug the windshield. Keep wings / engines / gear so you still
+      // read the plane against the outside world.
       office.visible = on || !useReal
+      cabin.visible = office.visible
       skin.visible = !on
       for (const child of root.children) {
-        if (child === office || child === skin) continue
+        if (child === office || child === skin || child === cabin) continue
         if (child.userData?.engineFire) continue
         if (child.isLight) {
           child.visible = true
@@ -3135,11 +3835,12 @@ export function createAircraft(rawDef) {
       if (!on) {
         skin.visible = true
         for (const child of root.children) {
-          if (child === office) continue
+          if (child === office || child === cabin) continue
           if (child.userData?.engineFire) continue
           child.visible = true
         }
         office.visible = !useReal
+        cabin.visible = !useReal
         for (const part of parts) part.apply(part.t)
       }
     },
@@ -3247,6 +3948,7 @@ export function updateAircraft(craft, dt, input) {
     for (const wheel of craft.wheels) wheel.spin.rotation.x -= (input.speed * dt) / wheel.radius
   }
   craft.setLights(input.lights > 0.5)
+  if (craft.cabin?.visible && craft.cabinAnim) craft.cabinAnim(performance.now())
   if (craft.warnLights) {
     const active = input.warnings || []
     const map = ["stall", "bank", "overspeed", "windshear", "gear", "door"]

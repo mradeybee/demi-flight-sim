@@ -816,6 +816,237 @@ export function createWorld(scene) {
   const playerAirports = new Map()
   const customOrigins = new Map()
 
+  function homeLabel(airportName) {
+    return String(airportName || "Pilot's Airport").replace(/'s Airport$/i, "'s Home")
+  }
+
+  function furnishHome(group, addBox, hx, hz) {
+    const white = new THREE.MeshStandardMaterial({ color: 0xf7f4ee, roughness: 0.72 })
+    const wood = new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 0.78 })
+    const dark = new THREE.MeshStandardMaterial({ color: 0x2c3138, roughness: 0.55 })
+    const steel = new THREE.MeshStandardMaterial({ color: 0xc5ccd4, metalness: 0.45, roughness: 0.35 })
+    const cloth = new THREE.MeshStandardMaterial({ color: 0x3d6ea8, roughness: 0.9 })
+    const sheet = new THREE.MeshStandardMaterial({ color: 0xf3efe6, roughness: 0.92 })
+    const plant = new THREE.MeshStandardMaterial({ color: 0x2f7d32, roughness: 0.85 })
+
+    // Kitchen along the left wall.
+    const kx = hx - 2
+    const kz = hz - 10.4
+    addBox(16, 0.9, 0.7, kx, 0.7, kz, wood)
+    addBox(16, 0.8, 0.4, kx, 2.35, kz, wood)
+    addBox(0.9, 2.1, 0.7, hx - 12.2, 1.15, kz, white)
+    addBox(0.8, 0.12, 0.62, hx - 6, 1.2, kz, dark)
+    addBox(0.55, 0.08, 0.4, hx - 1.2, 1.22, kz, steel)
+    addBox(0.7, 0.4, 0.4, hx + 3, 1.35, kz, dark)
+    for (const spot of [-8, -4, 0, 4]) {
+      addBox(0.16, 0.08, 0.16, hx + spot, 1.22, kz, dark)
+    }
+
+    // Dining chairs around the rug.
+    for (const spot of [[5.2, -6.4], [8.8, -6.4], [5.2, -3.6], [8.8, -3.6]]) {
+      addBox(0.45, 0.45, 0.45, hx + spot[0], 0.55, hz + spot[1], wood)
+      addBox(0.45, 0.7, 0.08, hx + spot[0], 1.05, hz + spot[1], wood)
+    }
+
+    // Bedroom against the back wall.
+    addBox(2.2, 0.45, 3.6, hx - 15, 0.48, hz + 6.2, wood)
+    addBox(2, 0.22, 3.3, hx - 15, 0.78, hz + 6.2, sheet)
+    addBox(1.9, 0.12, 2.2, hx - 15, 0.9, hz + 6.6, cloth)
+    addBox(0.7, 0.16, 0.45, hx - 15, 1.02, hz + 4.7, white)
+    addBox(0.55, 0.5, 0.45, hx - 13.5, 0.5, hz + 8.2, wood)
+    addBox(0.12, 0.16, 0.12, hx - 13.5, 0.9, hz + 8.2, new THREE.MeshStandardMaterial({
+      color: 0xffe7a3,
+      emissive: 0xffc14d,
+      emissiveIntensity: 0.45,
+    }))
+    addBox(1.3, 1.1, 0.5, hx - 15.4, 0.75, hz + 2.2, wood)
+    addBox(1.1, 2.2, 0.55, hx - 16.2, 1.2, hz - 1.2, wood)
+
+    // Bathroom in the front-left corner, clear of the door.
+    addBox(2.2, 0.55, 1.1, hx + 13.5, 0.45, hz - 9.6, white)
+    addBox(0.45, 0.45, 0.55, hx + 12.2, 0.4, hz - 8.2, white)
+    addBox(0.7, 0.7, 0.45, hx + 14.6, 0.7, hz - 8.2, white)
+    addBox(0.6, 0.7, 0.08, hx + 14.6, 1.5, hz - 8.5, steel)
+
+    // Living room: television, shelves, lamp, plant.
+    addBox(2.4, 0.45, 0.5, hx + 1, 0.4, hz + 10.6, dark)
+    addBox(2.1, 1.2, 0.08, hx + 1, 1.35, hz + 10.7, new THREE.MeshStandardMaterial({
+      color: 0x9fd4ee,
+      emissive: 0x163044,
+      emissiveIntensity: 0.35,
+      roughness: 0.2,
+    }))
+    addBox(1.2, 1.8, 0.35, hx - 4.5, 1.05, hz + 10.6, wood)
+    for (const shelf of [0.5, 1.05, 1.55]) {
+      addBox(1, 0.22, 0.22, hx - 4.5, shelf, hz + 10.45, new THREE.MeshStandardMaterial({ color: shelf > 1 ? 0xc44536 : 0x2a6f97, roughness: 0.8 }))
+    }
+    addBox(0.08, 1.5, 0.08, hx + 6.2, 0.9, hz + 10.2, dark)
+    addBox(0.42, 0.1, 0.42, hx + 6.2, 1.7, hz + 10.2, white)
+    const leaves = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), plant)
+    leaves.position.set(hx + 14.2, 1.15, hz + 9.8)
+    leaves.castShadow = true
+    group.add(leaves)
+    addBox(0.35, 0.45, 0.35, hx + 14.2, 0.4, hz + 9.8, new THREE.MeshStandardMaterial({ color: 0x8d5a3c, roughness: 0.9 }))
+
+    // Coat hooks and shoes by the door, off to the side.
+    addBox(0.1, 1.5, 0.1, hx + 14.5, 1.1, hz + 4.2, dark)
+    addBox(0.7, 0.08, 0.12, hx + 14.5, 1.8, hz + 4.2, dark)
+    addBox(0.7, 0.12, 0.35, hx + 14.2, 0.16, hz + 3.4, new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.8 }))
+  }
+
+  function addPlayerHome(group, ox, oz, label, owner) {
+    // Big hollow house west of the service road. +X faces the airport.
+    const hx = ox - 640
+    const hz = oz + 520
+    const innerW = 36
+    const innerD = 24
+    const wallH = 8
+    const thick = 0.55
+    const halfW = innerW / 2
+    const halfD = innerD / 2
+    const minX = hx - halfW
+    const maxX = hx + halfW
+    const minZ = hz - halfD
+    const maxZ = hz + halfD
+    const doorW = 3.4
+    const doorH = 3.6
+
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0xf4efe6, roughness: 0.84 })
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x8d3b34, roughness: 0.72 })
+    const trim = new THREE.MeshStandardMaterial({ color: 0x3c4d63, roughness: 0.55 })
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0xc4a574, roughness: 0.78 })
+    const wood = new THREE.MeshStandardMaterial({ color: 0x6b4630, roughness: 0.8 })
+    const glass = new THREE.MeshStandardMaterial({
+      color: 0xb7e4f5,
+      roughness: 0.08,
+      metalness: 0.15,
+      transparent: true,
+      opacity: 0.45,
+      emissive: 0x163040,
+      emissiveIntensity: 0.25,
+    })
+
+    const addBox = (w, h, d, x, y, z, mat) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat)
+      mesh.position.set(x, y, z)
+      mesh.castShadow = true
+      mesh.receiveShadow = true
+      group.add(mesh)
+      return mesh
+    }
+
+    const lawn = new THREE.Mesh(
+      new THREE.CircleGeometry(32, 32),
+      groundMaterial({ color: 0x4c8a3a, roughness: 0.95 })
+    )
+    lawn.rotation.x = -Math.PI / 2
+    lawn.position.set(hx, 0.2, hz)
+    lawn.receiveShadow = true
+    group.add(lawn)
+
+    addBox(innerW - 0.4, 0.16, innerD - 0.4, hx, 0.16, hz, floorMat)
+    const rug = addBox(7, 0.05, 4.2, hx + 7, 0.26, hz - 5, new THREE.MeshStandardMaterial({ color: 0xb23a48, roughness: 0.9 }))
+    rug.castShadow = false
+
+    addBox(thick, wallH, innerD + thick * 2, minX - thick / 2, wallH / 2, hz, wallMat)
+    addBox(innerW + thick * 2, 0.4, innerD + thick * 2, hx, wallH + 0.2, hz, wallMat)
+
+    const sideSpan = (innerW - 5) / 2
+    for (const side of [-1, 1]) {
+      const z = side > 0 ? maxZ + thick / 2 : minZ - thick / 2
+      addBox(sideSpan, wallH, thick, hx - (5 / 2 + sideSpan / 2), wallH / 2, z, wallMat)
+      addBox(sideSpan, wallH, thick, hx + (5 / 2 + sideSpan / 2), wallH / 2, z, wallMat)
+      addBox(4.6, 2.2, thick, hx, 1.1, z, wallMat)
+      addBox(4.6, wallH - 5.2, thick, hx, (5.2 + wallH) / 2, z, wallMat)
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.6, 0.08), glass)
+      pane.position.set(hx, 3.6, z)
+      group.add(pane)
+    }
+
+    const frontX = maxX + thick / 2
+    const jamb = (innerD - doorW) / 2
+    addBox(thick, wallH, jamb, frontX, wallH / 2, hz - (doorW / 2 + jamb / 2), wallMat)
+    addBox(thick, wallH, jamb, frontX, wallH / 2, hz + (doorW / 2 + jamb / 2), wallMat)
+    addBox(thick, wallH - doorH, doorW, frontX, doorH + (wallH - doorH) / 2, hz, wallMat)
+
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.12, doorH - 0.15, doorW * 0.46), wood)
+    door.position.set(maxX - 0.7, doorH / 2, hz - doorW * 0.42)
+    door.rotation.y = 0.7
+    door.castShadow = true
+    group.add(door)
+
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(innerW + 3.2, 0.45, innerD + 3.2), roofMat)
+    roof.position.set(hx, wallH + 0.7, hz)
+    roof.castShadow = true
+    group.add(roof)
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(innerD * 0.42, 3.2, 4), roofMat)
+    cap.position.set(hx, wallH + 2.5, hz)
+    cap.rotation.y = Math.PI / 4
+    cap.castShadow = true
+    group.add(cap)
+    addBox(1.5, 2.8, 1.5, hx - 8, wallH + 2.2, hz - 4, new THREE.MeshStandardMaterial({ color: 0x8a7568, roughness: 0.9 }))
+
+    addBox(6, 1.3, 1.6, hx - 8, 0.85, hz - 4, new THREE.MeshStandardMaterial({ color: 0x2f6f9f, roughness: 0.7 }))
+    addBox(6, 0.7, 1.5, hx - 8, 1.7, hz - 4, new THREE.MeshStandardMaterial({ color: 0xf2f4f7, roughness: 0.8 }))
+    addBox(3.2, 0.7, 1.6, hx + 6, 0.55, hz + 3, wood)
+    const lamp = new THREE.Mesh(
+      new THREE.SphereGeometry(0.35, 12, 8),
+      new THREE.MeshStandardMaterial({ color: 0xffe7a3, emissive: 0xffc14d, emissiveIntensity: 0.9 })
+    )
+    lamp.position.set(hx, wallH - 0.55, hz)
+    group.add(lamp)
+    furnishHome(group, addBox, hx, hz)
+
+    const porch = new THREE.Mesh(
+      new THREE.SphereGeometry(0.28, 10, 8),
+      new THREE.MeshStandardMaterial({ color: 0xffe7a3, emissive: 0xffc14d, emissiveIntensity: 0.8 })
+    )
+    porch.position.set(frontX + 0.4, 4.6, hz)
+    group.add(porch)
+
+    const sign = makeSign(homeLabel(label))
+    paintSignTexture(sign, homeLabel(label))
+    sign.scale.set(0.7, 0.7, 0.7)
+    sign.position.set(frontX + 0.4, 6.2, hz + 6)
+    sign.rotation.y = Math.PI / 2
+    group.add(sign)
+
+    const boxPost = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.08, 1.5, 6),
+      new THREE.MeshStandardMaterial({ color: 0x22262c })
+    )
+    boxPost.position.set(frontX + 4, 0.95, hz + 5)
+    group.add(boxPost)
+    addBox(0.7, 0.45, 0.4, frontX + 4, 1.75, hz + 5, new THREE.MeshStandardMaterial({ color: 0x1d4e89, roughness: 0.45, metalness: 0.2 }))
+
+    const driveX = ox - 420
+    addRoadSegment(frontX + 1, hz, driveX, hz, 8, group, 0.24, owner)
+
+    obstacles.push({ owner, name: "home", type: "cylinder", x: hx, z: hz, r: 22, h: 14 })
+    return {
+      sign,
+      x: hx,
+      z: hz,
+      doorX: maxX + 2,
+      doorZ: hz,
+      spawnX: hx - 1,
+      spawnZ: hz + 1,
+      spawnYaw: Math.PI / 2,
+      planeX: maxX,
+      planeZ: hz,
+      planeYaw: Math.PI / 2,
+      interior: {
+        minX: minX + 0.6,
+        maxX: maxX - 0.35,
+        minZ: minZ + 0.6,
+        maxZ: maxZ - 0.6,
+        doorZ: hz,
+        doorHalf: doorW * 0.46,
+        ceil: wallH - 0.7,
+      },
+    }
+  }
+
   function paintSignTexture(mesh, text) {
     const canvas = document.createElement("canvas")
     canvas.width = 512
@@ -976,8 +1207,10 @@ export function createWorld(scene) {
     addRoadSegment(westX, southZ, hx, hz, 12, scene, 0.045, owner)
     addDashedCenterline(westX, southZ, hx, hz, scene, 0.065, owner)
 
+    const home = addPlayerHome(group, ox, oz, label, owner)
+
     scene.add(group)
-    return { group, sign, ox, oz, label }
+    return { group, sign, ox, oz, label, home }
   }
 
   function dropAirport(slot) {
@@ -1027,6 +1260,7 @@ export function createWorld(scene) {
     } else if (entry.label !== label) {
       entry.label = label
       paintSignTexture(entry.sign, label)
+      if (entry.home?.sign) paintSignTexture(entry.home.sign, homeLabel(label))
     }
     return entry
   }
@@ -1369,7 +1603,22 @@ export function createWorld(scene) {
     api.localOrigin = at
     api.airportName = airportLabel(name)
     api.placeName = describePlace(at.x, at.z)
-    return { pad, tower, origin: at, label: api.airportName }
+    api.home = entry.home
+      ? {
+        x: entry.home.x,
+        z: entry.home.z,
+        doorX: entry.home.doorX,
+        doorZ: entry.home.doorZ,
+        spawnX: entry.home.spawnX,
+        spawnZ: entry.home.spawnZ,
+        spawnYaw: entry.home.spawnYaw,
+        planeX: entry.home.planeX,
+        planeZ: entry.home.planeZ,
+        planeYaw: entry.home.planeYaw,
+        interior: entry.home.interior,
+      }
+      : null
+    return { pad, tower, origin: at, label: api.airportName, home: api.home }
   }
 
   function onPlayerAirport(x, z) {
@@ -1435,6 +1684,7 @@ export function createWorld(scene) {
     localOrigin: slotOrigin(0),
     airportName: airportLabel("Turbo"),
     placeName: "North America",
+    home: null,
     ensureAirport,
     setLocalAirport,
     padFor,

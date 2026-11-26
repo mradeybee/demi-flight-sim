@@ -17,6 +17,21 @@ Then open [http://127.0.0.1:8765](http://127.0.0.1:8765).
 
 On a Mac you can also double-click **Play Turbo Flight Sim 0.1.command**. It starts the same server on port 8765 and opens the game. If Node is missing, that launcher falls back to a plain file server (singleplayer only — no multiplayer).
 
+## Android app
+
+The same game can be installed on a phone or tablet. You need [Android Studio](https://developer.android.com/studio). It brings Java and the Android SDK.
+
+1. From this folder, once: `npm install`
+2. In Android Studio, choose **File → Open** and open the `android` folder (not the whole game folder).
+3. Let Gradle sync. If it asks to install an SDK package, accept.
+4. Plug in a phone with USB debugging on, or start an emulator, then press **Run**.
+
+`npm run android:debug` builds an APK without opening Android Studio, once the SDK is installed. The file is `android/app/build/outputs/apk/debug/app-debug.apk`. Copy it to the phone and open it. The phone may ask you to allow that install.
+
+Singleplayer is in the app. Multiplayer still needs a server: `npm start` on a computer, or the Cloudflare link from `npm run deploy`. On the mode screen, type that address (`192.168.1.20:8765` on the same Wi‑Fi, or `https://….workers.dev`), then **Multiplayer**.
+
+Back leaves a flight for the hangar. Press Back again to close the app. If the hangar never opens, update **Android System WebView** in the Play Store.
+
 ## Host on Cloudflare
 
 The same game can run on [Cloudflare Workers](https://developers.cloudflare.com/workers/). The pages, scripts, and plane models are static assets. Multiplayer stays on `/ws`, held by one Durable Object so every pilot shares a lobby. Friends open the public link from anywhere.
@@ -112,6 +127,7 @@ The game is one web page. There is no build step. `index.html` loads `js/main.js
 | `server/multiplayer.mjs` | Serves the files and relays players on the LAN |
 | `server/cloudflare.mjs` | Same lobby on Cloudflare (`/ws` plus static assets) |
 | `wrangler.jsonc` | Cloudflare project config |
+| `android/` | Android Studio project that installs the game on a phone |
 | `models/` | Aircraft models. See `models/CREDITS.txt` for licenses |
 
 Flight is a simple model: thrust, drag, lift, and stall come from each plane’s cruise speed and mass in the catalog. The renderer is [Three.js](https://threejs.org/), loaded from `node_modules` through the import map in `index.html`.

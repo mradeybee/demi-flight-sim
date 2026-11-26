@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Turbo Flight Sim 0.1</title>
-  <link rel="stylesheet" href="css/style.css?v=178" />
+  <link rel="stylesheet" href="css/style.css?v=185" />
 </head>
 <body>
   <canvas id="view"></canvas>
@@ -46,6 +46,9 @@
             <small>Friends on the same Wi‑Fi</small>
           </button>
         </div>
+        <label id="server-field" class="name-label" hidden>Multiplayer server
+          <input id="server-url" type="url" inputmode="url" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.20:8765 or https://….workers.dev" />
+        </label>
         <p id="join-hint" class="menu-hint"></p>
       </div>
     </form>
@@ -160,6 +163,7 @@
       <div class="readout"><span>VS</span><b id="hud-vsi">0</b></div>
       <div class="readout"><span>BANK</span><b id="hud-bank">0</b></div>
       <div class="readout"><span>AoA</span><b id="hud-aoa">0</b></div>
+      <div class="readout" id="fuel-readout"><span>FUEL</span><b id="hud-fuel">100</b></div>
     </div>
     <div id="adi" aria-hidden="true">
       <div id="adi-face">
@@ -220,6 +224,10 @@
     </div>
     <div id="fly-actions" aria-label="Flight actions">
       <button type="button" data-fly="jump" id="fly-jump" title="Double-tap to jump out or board">Jump</button>
+      <button type="button" data-fly="spawn-plane" id="fly-spawn" title="Put your plane on the driveway" hidden>Spawn plane</button>
+      <button type="button" data-fly="zoom-out" id="fly-zoom-out" title="Zoom out to see your body" hidden>Zoom out</button>
+      <button type="button" data-fly="zoom-in" id="fly-zoom-in" title="Zoom in" hidden>Zoom in</button>
+      <button type="button" data-fly="device" id="fly-device" title="Open your phone or iPad" hidden>Phone</button>
       <button type="button" data-hold="run" data-value="1" id="fly-run" title="Hold to run" hidden>Run</button>
       <button type="button" id="fly-more" aria-expanded="false" aria-controls="fly-more-sheet">Menu</button>
       <div id="fly-more-sheet">
@@ -376,6 +384,15 @@
     </div>
   </div>
 
+  <script>
+    if (!("supports" in HTMLScriptElement) || !HTMLScriptElement.supports("importmap")) {
+      var bootEl = document.getElementById("boot")
+      if (bootEl) {
+        bootEl.hidden = false
+        bootEl.textContent = "This Android WebView is too old for the hangar. Update “Android System WebView” in the Play Store, then reopen the app."
+      }
+    }
+  </script>
   <script type="importmap">
   {
     "imports": {
@@ -383,6 +400,6 @@
     }
   }
   </script>
-  <script type="module" src="js/main.js?v=211"></script>
+  <script type="module" src="js/main.js?v=222"></script>
 </body>
 </html>

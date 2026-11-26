@@ -1,6 +1,18 @@
 models/gear/_raw/
 .wrangler/
 
+# Android Studio build output. The game files are copied here at build time.
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/captures/
+android/.cxx/
+android/*.iml
+android/app/*.iml
+android/app/src/main/assets/www/
+
 # Wrangler is installed with npm. Its workerd binary is too large for GitHub.
 node_modules/.bin/
 node_modules/.mf/

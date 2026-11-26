@@ -10,6 +10,7 @@ export function createNet({ onWelcome, onPeerJoin, onPeerLeave, onPeerState, onP
   let retryTimer = null
   let playerName = "Pilot"
   let startOrigin = null
+  let serverUrl = ""
 
   function giveUp(reason) {
     if (gaveUp || opened) return
@@ -65,16 +66,40 @@ export function createNet({ onWelcome, onPeerJoin, onPeerLeave, onPeerState, onP
     }
   }
 
-  function connect(name, origin) {
+  function resolveSocketUrl(server) {
+    const raw = String(server || "").trim()
+    if (!raw) {
+      const proto = location.protocol === "https:" ? "wss" : "ws"
+      return `${proto}://${location.host}/ws`
+    }
+    let parsed
+    try {
+      parsed = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? new URL(raw) : new URL(`http://${raw}`)
+    } catch {
+      return ""
+    }
+    const secure = parsed.protocol === "https:" || parsed.protocol === "wss:"
+    let path = parsed.pathname || ""
+    if (path.endsWith("/")) path = path.slice(0, -1)
+    if (!path.endsWith("/ws")) path = `${path}/ws`
+    return `${secure ? "wss" : "ws"}://${parsed.host}${path}`
+  }
+
+  function connect(name, origin, server) {
     playerName = name
+    if (arguments.length >= 3) serverUrl = server || ""
     if (origin && Number.isFinite(Number(origin.x)) && Number.isFinite(Number(origin.z))) {
       startOrigin = { x: Number(origin.x), z: Number(origin.z) }
     }
     closed = false
     gaveUp = false
-    const proto = location.protocol === "https:" ? "wss" : "ws"
-    const url = `${proto}://${location.host}/ws`
-    status("Connecting to multiplayer…")
+    const url = resolveSocketUrl(serverUrl)
+    if (!url) {
+      giveUp("bad server")
+      status("That server address is not valid.", "warn")
+      return
+    }
+    status(serverUrl ? `Connecting to ${serverUrl}…` : "Connecting to multiplayer…")
     try {
       ws = new WebSocket(url)
     } catch (err) {

@@ -3,12 +3,14 @@ import { PLANES, partButtons, partSummary } from "./catalog.js"
 import { createAircraft, disposeCraft, updateAircraft } from "./aircraft.js"
 import { CARS, createCar, disposeCar, updateCar, isCar } from "./vehicles.js"
 import { ensureModel, isModelCached, preloadAircraftModels, warmAircraftModels } from "./models.js"
-import { PAD, RUNWAY, createWorld, updateLandingLights, WORLD_RADIUS, CONTINENTS, WORLD_AIRPORTS, START_BOUNDS, describePlace, prettyPlace, spawnBeside } from "./world.js?v=198"
+import { PAD, RUNWAY, createWorld, updateLandingLights, WORLD_RADIUS, CONTINENTS, WORLD_AIRPORTS, START_BOUNDS, describePlace, prettyPlace, spawnBeside } from "./world.js?v=201"
 import { COCKPIT_BUTTONS } from "./cockpitButtons.js"
 import { createWeatherController } from "./weather.js"
 import { createNet } from "./net.js"
 import { sanitizeName, airportLabel } from "./airportSlots.js?v=196"
 import { createCrashFx } from "./crashFx.js"
+import { createMenuMusic } from "./menuMusic.js"
+import { createPocket } from "./pocket.js?v=6"
 
 const FLEET = [...PLANES, ...CARS]
 
@@ -119,6 +121,8 @@ let mode = "menu"
 let selected = -1
 let player = null
 let throttle = 0
+let fuel = 1
+let fuelNote = "ok"
 let braking = false
 let grounded = true
 let wasAirborne = false
@@ -131,10 +135,17 @@ let flyOrbitDist = 28
 let orbitAuto = true
 const ORBIT_CAM = 9
 const COCKPIT_CAM = 1
+const CABIN_CAM = 12
 let cockLookYaw = 0
 let cockLookPitch = 0
+let cockShake = 0
+const cockHead = new THREE.Vector3()
+const cockHeadTarget = new THREE.Vector3()
 let walkLookYaw = 0
-let walkLookPitch = 0
+let walkLookPitch = 0.32
+let walkCamDist = 8
+let walkFacing = 0
+let planeSpawned = false
 const ap = {
   on: false,
   hdg: true,
@@ -171,6 +182,7 @@ let toldRotate = false
 let distance = 0
 let recovering = false
 let outside = false
+let homeWelcomed = false
 let flyMoreOpen = false
 let failOpen = false
 let apOpen = false
@@ -181,6 +193,12 @@ const pilotVel = new THREE.Vector3()
 const worldCars = []
 let homeCraft = null
 let playerName = "Pilot"
+const pocket = createPocket(() => ({
+  name: playerName,
+  airport: world?.airportName || "Your airport",
+  place: world?.placeName || "",
+  weather: weather?.label || "Clear",
+}))
 let localOrigin = { x: 0, z: 0 }
 let startAt = { x: 0, z: 0 }
 const remotes = new Map()
@@ -241,6 +259,7 @@ let crashTimer = 0
 const crashSpin = new THREE.Vector3()
 let crashRollAxis = new THREE.Vector3(1, 0, 0)
 let crashGroundHits = 0
+let crashSkidT = 0
 let crashFx = null
 try {
   cheats.admin = localStorage.getItem("tfs-promo-admin") === "1"
@@ -1290,7 +1309,64 @@ function thrustFactor() {
   if (failures.fire) live = Math.max(0, live - 0.35)
   let factor = THREE.MathUtils.clamp(live / engines, 0.15, 1)
   if (cheats.turbo) factor *= 2
-  return factor
+  return factor * fuelPower()
+}
+
+function fuelPower() {
+  if (fuel <= 0) return 0
+  if (fuel < 0.04) return fuel / 0.04
+  return 1
+}
+
+function fuelEndurance() {
+  const def = player?.def
+  if (!def) return 480
+  if (isCar(def)) return 220 + (def.drive?.maxSpeed || 28) * 6
+  return 420 + (def.flight?.mass || 8) * 24
+}
+
+function fillTanks() {
+  fuel = 1
+  fuelNote = "ok"
+}
+
+function tickFuel(dt) {
+  if (!player || mode !== "fly" || outside) return
+  const onGround = player.root.position.y <= clearanceOf(player) + 0.4
+  const parked = onGround && velocity.length() < 2.4 && throttle < 0.05
+  if (parked && fuel < 0.999) {
+    const before = fuel
+    fuel = Math.min(1, fuel + dt * 0.2)
+    if (fuelNote !== "refuel") {
+      fuelNote = "refuel"
+      toast(isCar(player.def) ? "Refueling" : "Refueling the tanks")
+    } else if (before < 0.98 && fuel >= 0.999) {
+      fuelNote = "ok"
+      toast("Tanks full")
+    }
+    return
+  }
+  if (fuelNote === "refuel") fuelNote = fuel < 0.18 ? "low" : "ok"
+  const burning = throttle > 0.02 || !onGround
+  if (!burning || fuel <= 0) {
+    if (fuel <= 0 && fuelNote !== "empty") {
+      fuelNote = "empty"
+      toast(isCar(player.def) ? "Out of gas" : "Fuel exhausted — engines flamed out")
+    }
+    return
+  }
+  const rate = (0.1 + 0.9 * throttle) * (cheats.turbo ? 1.7 : 1)
+  fuel = Math.max(0, fuel - (rate * dt) / fuelEndurance())
+  if (fuel <= 0 && fuelNote !== "empty") {
+    fuel = 0
+    fuelNote = "empty"
+    toast(isCar(player.def) ? "Out of gas" : "Fuel exhausted — engines flamed out")
+  } else if (fuel < 0.18 && fuelNote !== "low" && fuelNote !== "empty") {
+    fuelNote = "low"
+    toast("Low fuel")
+  } else if (fuel >= 0.2 && (fuelNote === "low" || fuelNote === "empty")) {
+    fuelNote = "ok"
+  }
 }
 
 function controlFactor() {
@@ -2013,15 +2089,97 @@ function applyPlaneFilter() {
   if (empty) empty.hidden = any || !query
 }
 
+function robloxFaceMaterial() {
+  const canvas = document.createElement("canvas")
+  canvas.width = 128
+  canvas.height = 128
+  const ctx = canvas.getContext("2d")
+  ctx.fillStyle = "#f5cd30"
+  ctx.fillRect(0, 0, 128, 128)
+  ctx.fillStyle = "#1b1b1b"
+  ctx.beginPath()
+  ctx.ellipse(42, 54, 9, 13, 0, 0, Math.PI * 2)
+  ctx.ellipse(86, 54, 9, 13, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.strokeStyle = "#1b1b1b"
+  ctx.lineWidth = 7
+  ctx.lineCap = "round"
+  ctx.beginPath()
+  ctx.arc(64, 72, 26, 0.18 * Math.PI, 0.82 * Math.PI)
+  ctx.stroke()
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  const yellow = new THREE.MeshStandardMaterial({ color: 0xf5cd30, roughness: 0.62 })
+  const face = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.62 })
+  // Box faces: +x, -x, +y, -y, +z, -z. The smile looks along +Z.
+  return [yellow, yellow, yellow, yellow, face, yellow]
+}
+
+function addBaconHair(head) {
+  const meat = new THREE.MeshStandardMaterial({ color: 0x9a4034, roughness: 0.5 })
+  const fat = new THREE.MeshStandardMaterial({ color: 0xf0c2ae, roughness: 0.45 })
+  const strips = [
+    { y: 0.38, z: 0.16, rot: -0.7, h: 0.28, w: 0.5 },
+    { y: 0.42, z: 0.02, rot: -0.25, h: 0.24, w: 0.54 },
+    { y: 0.4, z: -0.12, rot: 0.15, h: 0.26, w: 0.52 },
+    { y: 0.3, z: -0.24, rot: 0.55, h: 0.3, w: 0.48 },
+    { y: 0.12, z: -0.32, rot: 0.95, h: 0.32, w: 0.44 },
+    { y: -0.05, z: -0.34, rot: 1.2, h: 0.26, w: 0.4 },
+  ]
+  strips.forEach((strip, index) => {
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(strip.w, 0.07, strip.h),
+      index % 2 === 0 ? meat : fat
+    )
+    mesh.position.set(0, strip.y, strip.z)
+    mesh.rotation.x = strip.rot
+    mesh.castShadow = true
+    head.add(mesh)
+  })
+  for (const side of [-1, 1]) {
+    const flap = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.32, 0.36), meat)
+    flap.position.set(side * 0.3, 0.12, -0.04)
+    flap.rotation.z = side * -0.55
+    flap.castShadow = true
+    head.add(flap)
+  }
+}
+
+function robloxLimb(w, h, d, color) {
+  const pivot = new THREE.Group()
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(w, h, d),
+    new THREE.MeshStandardMaterial({ color, roughness: 0.62 })
+  )
+  mesh.position.y = -h / 2
+  mesh.castShadow = true
+  pivot.add(mesh)
+  return pivot
+}
+
 function ensurePilot() {
   if (pilot) return pilot
   const root = new THREE.Group()
-  const suit = new THREE.MeshStandardMaterial({ color: 0xff7a2a, roughness: 0.65, metalness: 0.1 })
-  const skin = new THREE.MeshStandardMaterial({ color: 0xffd7b5, roughness: 0.85 })
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.7, 4, 10), suit)
-  body.position.y = 0.9
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), skin)
-  head.position.y = 1.62
+  const figure = new THREE.Group()
+  const leftLeg = robloxLimb(0.36, 0.82, 0.36, 0x1b8a2f)
+  const rightLeg = robloxLimb(0.36, 0.82, 0.36, 0x1b8a2f)
+  leftLeg.position.set(-0.19, 0.82, 0)
+  rightLeg.position.set(0.19, 0.82, 0)
+  const torso = new THREE.Mesh(
+    new THREE.BoxGeometry(0.84, 0.82, 0.42),
+    new THREE.MeshStandardMaterial({ color: 0x1e4bd1, roughness: 0.58 })
+  )
+  torso.position.y = 1.23
+  torso.castShadow = true
+  const leftArm = robloxLimb(0.34, 0.82, 0.34, 0xf5cd30)
+  const rightArm = robloxLimb(0.34, 0.82, 0.34, 0xf5cd30)
+  leftArm.position.set(-0.6, 1.64, 0)
+  rightArm.position.set(0.6, 1.64, 0)
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.56, 0.56), robloxFaceMaterial())
+  head.position.y = 1.92
+  head.castShadow = true
+  addBaconHair(head)
+  figure.add(leftLeg, rightLeg, torso, leftArm, rightArm, head)
   const chute = new THREE.Group()
   chute.visible = false
   const canopy = new THREE.Mesh(
@@ -2043,11 +2201,46 @@ function ensurePilot() {
     cord.position.set(side, 2.0, 0)
     chute.add(cord)
   }
-  root.add(body, head, chute)
+  root.add(figure, chute)
   root.visible = false
   scene.add(root)
-  pilot = { root, chute, body, head }
+  pilot = {
+    root,
+    chute,
+    figure,
+    body: torso,
+    head,
+    limbs: { leftLeg, rightLeg, leftArm, rightArm },
+    walkPhase: 0,
+  }
   return pilot
+}
+
+function stepWalkPose(dt, moving) {
+  if (!pilot?.limbs || chuteOpen) return
+  if (moving) pilot.walkPhase += dt * 8
+  else pilot.walkPhase *= Math.max(0, 1 - dt * 8)
+  const swing = Math.sin(pilot.walkPhase) * (moving ? 1 : 0.35)
+  pilot.limbs.leftArm.rotation.x = swing * 0.95
+  pilot.limbs.rightArm.rotation.x = -swing * 0.95
+  pilot.limbs.leftLeg.rotation.x = -swing * 0.75
+  pilot.limbs.rightLeg.rotation.x = swing * 0.75
+}
+
+function keepInsideHouse(fromX, fromZ, toX, toZ) {
+  const box = world.home?.interior
+  if (!box) return { x: toX, z: toZ }
+  const inside = (x, z) => x > box.minX && x < box.maxX && z > box.minZ && z < box.maxZ
+  const throughDoor = Math.abs(toZ - box.doorZ) < box.doorHalf && toX > box.maxX - 1.2
+  if (inside(fromX, fromZ)) {
+    if (throughDoor) return { x: toX, z: toZ }
+    return {
+      x: THREE.MathUtils.clamp(toX, box.minX + 0.45, box.maxX - 0.45),
+      z: THREE.MathUtils.clamp(toZ, box.minZ + 0.45, box.maxZ - 0.45),
+    }
+  }
+  if (inside(toX, toZ) && !throughDoor) return { x: fromX, z: fromZ }
+  return { x: toX, z: toZ }
 }
 
 function boardReach(craft) {
@@ -2071,6 +2264,7 @@ function nearestBoardable() {
   let best = null
   let bestDist = Infinity
   for (const craft of boardableCandidates()) {
+    if (!craft.root.visible) continue
     const dx = pilot.root.position.x - craft.root.position.x
     const dz = pilot.root.position.z - craft.root.position.z
     const dist = Math.hypot(dx, dz)
@@ -2115,7 +2309,7 @@ function adoptVehicle(craft) {
   refreshSysPanel()
   syncAirlinePaintUI(craft.def)
   if (!isCar(craft.def) && craft.controls.doors > 0.5) toggle(craft, "doors")
-  craft.setCockpit(cameraMode === COCKPIT_CAM && !isCar(craft.def))
+  craft.setCockpit(interiorCamera(isCar(craft.def)))
 }
 
 function enterPlane({ quiet = false } = {}) {
@@ -2171,16 +2365,17 @@ function exitPlane() {
   avatar.root.quaternion.copy(player.root.quaternion)
   avatar.root.rotation.x = 0
   avatar.root.rotation.z = 0
-  avatar.body.visible = false
-  avatar.head.visible = false
+  if (avatar.figure) avatar.figure.visible = true
   avatar.root.visible = true
   outside = true
   snapCam = true
   cameraMode = 0
   forward.set(0, 0, 1).applyQuaternion(player.root.quaternion)
   walkLookYaw = Math.atan2(forward.x, forward.z)
-  walkLookPitch = 0
-  avatar.root.rotation.y = walkLookYaw
+  walkLookPitch = 0.32
+  walkCamDist = 8
+  walkFacing = walkLookYaw
+  avatar.root.rotation.y = walkFacing
 
   if (jumping) {
     chuteOpen = true
@@ -2246,6 +2441,7 @@ function onJumpKey() {
 
 function stepOutside(dt) {
   if (!pilot?.root.visible) return
+  if (pocket.isOpen()) return
   readStick()
   let mx = stick.roll + (held.roll || 0)
   let mz = stick.pitch + (held.pitch || 0)
@@ -2274,6 +2470,7 @@ function stepOutside(dt) {
     pilot.root.position.y += pilotVel.y * dt
     pilot.root.position.z += pilotVel.z * dt
     pilot.root.rotation.y = walkLookYaw
+    walkFacing = walkLookYaw
     pilot.root.rotation.z = THREE.MathUtils.clamp(-mx * 0.18, -0.3, 0.3)
     if (pilot.root.position.y <= 1.65) {
       pilot.root.position.y = 0
@@ -2287,13 +2484,30 @@ function stepOutside(dt) {
   } else {
     const speed = keys.has("ShiftLeft") || keys.has("ShiftRight") || held.run > 0 ? 11 : 6.5
     const len = Math.hypot(worldX, worldZ)
-    if (len > 0.05) {
-      pilot.root.position.x += (worldX / len) * speed * dt
-      pilot.root.position.z += (worldZ / len) * speed * dt
+    const moving = len > 0.05
+    if (moving) {
+      const stepX = pilot.root.position.x + (worldX / len) * speed * dt
+      const stepZ = pilot.root.position.z + (worldZ / len) * speed * dt
+      const next = keepInsideHouse(pilot.root.position.x, pilot.root.position.z, stepX, stepZ)
+      pilot.root.position.x = next.x
+      pilot.root.position.z = next.z
+      walkFacing = Math.atan2(worldX, worldZ)
     }
     pilot.root.position.y = 0
-    pilot.root.rotation.y = walkLookYaw
+    pilot.root.rotation.y = walkFacing
     pilot.root.rotation.z = 0
+    stepWalkPose(dt, moving)
+    const home = world.home
+    if (home) {
+      const near = Math.hypot(pilot.root.position.x - home.doorX, pilot.root.position.z - home.doorZ) < 7
+      if (near && !homeWelcomed) {
+        homeWelcomed = true
+        toast("You're home. This house is yours.")
+        beep(640, 0.08)
+      } else if (!near) {
+        homeWelcomed = false
+      }
+    }
   }
 
   // Keep the parked vehicle still while you're out.
@@ -2314,8 +2528,7 @@ function stepDrive(dt) {
   if (stick.pitch > 0.08) throttle = Math.max(throttle, stick.pitch)
   if (stick.pitch < -0.08) throttle = Math.min(throttle, 1 + stick.pitch)
   throttle = THREE.MathUtils.clamp(throttle, 0, 1)
-
-  // Gas cancels parking brake so cars always feel ready to roll.
+  tickFuel(dt)
   if (throttle > 0.05 || stick.pitch > 0.1) systems.parking = false
 
   const onPavement = world.onDrivable?.(player.root.position.x, player.root.position.z)
@@ -2338,12 +2551,12 @@ function stepDrive(dt) {
     } else if (!failures.brakes) velocity.set(0, 0, 0)
     throttle = Math.max(0, throttle - dt * 1.4)
   } else if (wantReverse) {
-    const revPower = Math.min(1, -stick.pitch) * drive.accel * 0.55
+    const revPower = Math.min(1, -stick.pitch) * drive.accel * 0.55 * fuelPower()
     velocity.addScaledVector(forward, -revPower * dt)
     const revMax = maxSpeed * 0.35
     if (velocity.length() > revMax) velocity.setLength(revMax)
   } else if (throttle > 0.02) {
-    const power = (failures.carEng ? 0.35 : 1) * (cheats.turbo ? 2 : 1)
+    const power = (failures.carEng ? 0.35 : 1) * (cheats.turbo ? 2 : 1) * fuelPower()
     velocity.addScaledVector(forward, drive.accel * 1.25 * throttle * power * dt)
   }
 
@@ -2634,6 +2847,7 @@ async function changePlaneInFlight(index) {
     : Math.max(def.flight?.cruise || 55, (def.flight?.stall || 30) * 2.4)
   if (velocity.length() > maxSpd) velocity.setLength(maxSpd)
   throttle = THREE.MathUtils.clamp(thr, 0, 1)
+  fillTanks()
   takeoffBoost = 0
   wasAirborne = wasAir
   grounded = player.root.position.y <= clearanceOf(player) + 0.12
@@ -2655,7 +2869,7 @@ async function changePlaneInFlight(index) {
     player.controls.lights = 1
     player.setLights?.(true)
   }
-  player.setCockpit(cameraMode === COCKPIT_CAM && !isCar(def))
+  player.setCockpit(interiorCamera(isCar(def)))
 
   document.getElementById("hud-name").textContent =
     def.brand === "fedex"
@@ -3443,6 +3657,71 @@ function applyAutopilot(dt, speed) {
   if (!ap.land && !landing && !descending && (protecting || altErr > 15 || slow)) throttle = 1
 }
 
+function spawnInsideHouse() {
+  const home = world.home
+  if (!player || !Number.isFinite(home?.spawnX)) {
+    resetToRunway()
+    return
+  }
+  velocity.set(0, 0, 0)
+  lastTrackYaw = null
+  throttle = 0
+  fillTanks()
+  rotateWait = 0
+  holdBank = 0
+  holdPitch = 0
+  rollLatch = 0
+  pitchLatch = 0
+  pitchTouched = false
+  wasAirborne = false
+  grounded = true
+  systems.parking = true
+  ap.on = false
+  clearHomeLand()
+  clearFailures({ quiet: true })
+  clearCautions()
+  resetControls(player)
+  const noseClear = (player.def.length || 16) * 0.5 + 12
+  place(player, home.planeX + noseClear, home.planeZ, home.planeYaw || 0)
+  player.root.visible = false
+  player.setCockpit(false)
+  planeSpawned = false
+  const avatar = ensurePilot()
+  avatar.chute.visible = false
+  if (avatar.figure) avatar.figure.visible = true
+  avatar.root.visible = true
+  avatar.root.position.set(home.spawnX, 0, home.spawnZ)
+  walkFacing = home.spawnYaw || 0
+  avatar.root.rotation.set(0, walkFacing, 0)
+  outside = true
+  chuteOpen = false
+  pilotVel.set(0, 0, 0)
+  walkLookYaw = walkFacing
+  walkLookPitch = 0.32
+  walkCamDist = 8
+  cameraMode = 0
+  snapCam = true
+  camera.up.set(0, 1, 0)
+}
+
+function spawnPlayerPlane() {
+  if (mode !== "fly" || !player || !outside) return
+  const home = world.home
+  const noseClear = (player.def.length || 16) * 0.5 + 12
+  const x = Number.isFinite(home?.planeX) ? home.planeX + noseClear : PAD.x
+  const z = Number.isFinite(home?.planeZ) ? home.planeZ : PAD.z
+  const yaw = home?.planeYaw || 0
+  place(player, x, z, yaw)
+  player.root.visible = true
+  planeSpawned = true
+  systems.parking = true
+  throttle = 0
+  velocity.set(0, 0, 0)
+  toast(`Your ${player.def.name} is on the driveway. Walk out and get in.`)
+  beep(680, 0.08)
+  setTimeout(() => beep(860, 0.1), 80)
+}
+
 function resetToRunway(message) {
   if (outside) enterPlane({ quiet: true })
   outside = false
@@ -3452,11 +3731,12 @@ function resetToRunway(message) {
     pilot.root.visible = false
     pilot.chute.visible = false
   }
+  if (player) player.root.visible = true
   crashFx?.clear()
   velocity.set(0, 0, 0)
   lastTrackYaw = null
   throttle = 0
-  takeoffBoost = 0
+  fillTanks()
   rotateWait = 0
   holdBank = 0
   holdPitch = 0
@@ -3473,7 +3753,7 @@ function resetToRunway(message) {
   resetControls(player)
   if (playerIsCar()) place(player, PAD.x - 40, PAD.z + 40, 0.4)
   else place(player, localOrigin.x + 0, localOrigin.z + 80, 0)
-  player.setCockpit(cameraMode === 1 && !playerIsCar())
+  player.setCockpit(interiorCamera(playerIsCar()))
   snapCam = true
   refreshApPanel()
   if (message) toast(message)
@@ -3495,17 +3775,16 @@ function startFlight() {
   recovering = false
   crashTimer = 0
   crashFx?.clear()
-  resetToRunway()
+  spawnInsideHouse()
   mode = "fly"
+  syncFlightCursor()
   menu.hidden = true
   const settingsPage = document.getElementById("settings-page")
   if (settingsPage) settingsPage.hidden = true
   hud.hidden = false
   const coach = document.getElementById("coach")
   coach.hidden = false
-  coach.textContent = playerIsCar()
-    ? "Push Up / W or slide throttle to drive. Steer with Left / Right. Space brakes. Down reverses."
-    : "Throttle up, then use the stick or arrow keys to bank and pitch."
+  coach.textContent = "You're in your house. Pinch, scroll, or use Zoom to see your body. Open Phone or iPad for the clock, apps, and games."
   document.getElementById("hud-name").textContent =
     player.def.brand === "fedex"
       ? `${player.def.name} · FedEx Express`
@@ -3518,6 +3797,7 @@ function startFlight() {
   refreshFailPanel()
   syncChatChrome()
   ensureAudio()
+  syncMenuMusic()
 }
 
 function clearCautions() {
@@ -3535,6 +3815,7 @@ function showMenu() {
     toast(`You flew ${(distance / 1000).toFixed(1)} km in the ${player.def.name}.`)
   }
   hideCrashScreen()
+  pocket.close()
   setSwapPanelOpen(false)
   setFlyMore(false)
   failOpen = false
@@ -3550,7 +3831,9 @@ function showMenu() {
     pilot.root.visible = false
     pilot.chute.visible = false
   }
+  if (player) player.root.visible = true
   mode = "menu"
+  syncFlightCursor()
   hud.hidden = true
   menu.hidden = false
   lastTrackYaw = null
@@ -3571,6 +3854,7 @@ function showMenu() {
   if (playerIsCar()) place(player, PAD.x - 40, PAD.z + 40, 0.4)
   else place(player, PAD.x, PAD.z, 0.4)
   snapCam = true
+  syncMenuMusic()
   cameraMode = 0
 }
 
@@ -3589,14 +3873,20 @@ const CAMERA_NAMES = [
   "Spot view",
   "Far chase",
   "Runway approach",
-  "Cabin window",
+  "Cabin",
   "Engine pod",
   "Pad overlook",
 ]
-const LOCKED_CAMS = new Set([1, 3, 4, 5, 6, 7, 8, 13, 14])
+const LOCKED_CAMS = new Set([1, 3, 4, 5, 6, 7, 8, 12, 13, 14])
 
 function camLabel() {
-  if (outside) return chuteOpen ? "On foot · Parachute (FP)" : "On foot · First person"
+  if (outside) {
+    if (chuteOpen) return "On foot · Parachute"
+    return walkCamDist < 1.45 ? "On foot · Zoomed in" : "On foot · See your body"
+  }
+  if (cameraMode === CABIN_CAM && player?.def?.id === "md11") {
+    return `Cam ${cameraMode + 1}/${CAMERA_NAMES.length} · Cargo deck`
+  }
   return `Cam ${cameraMode + 1}/${CAMERA_NAMES.length} · ${CAMERA_NAMES[cameraMode]}`
 }
 
@@ -3606,6 +3896,15 @@ function isOrbitCam() {
 
 function isCockpitCam() {
   return mode === "fly" && cameraMode === COCKPIT_CAM
+}
+
+function isCabinCam() {
+  return mode === "fly" && cameraMode === CABIN_CAM
+}
+
+function interiorCamera(isCarNow) {
+  if (isCarNow) return false
+  return cameraMode === COCKPIT_CAM || cameraMode === CABIN_CAM
 }
 
 function resetFlyOrbit() {
@@ -3619,17 +3918,22 @@ function resetFlyOrbit() {
 
 function resetCockpitLook() {
   cockLookYaw = 0
-  cockLookPitch = 0.02
+  cockLookPitch = -0.2
+  cockHead.set(0, 0, 0)
 }
 
 function cycleCamera() {
   if (outside) return
   cameraMode = (cameraMode + 1) % CAMERA_NAMES.length
-  if (playerIsCar() && cameraMode === COCKPIT_CAM) cameraMode = (cameraMode + 1) % CAMERA_NAMES.length
-  player.setCockpit(cameraMode === COCKPIT_CAM && !playerIsCar())
+  if (playerIsCar()) {
+    while (cameraMode === COCKPIT_CAM || cameraMode === CABIN_CAM) {
+      cameraMode = (cameraMode + 1) % CAMERA_NAMES.length
+    }
+  }
+  player.setCockpit(interiorCamera(playerIsCar()))
   camera.up.set(0, 1, 0)
-  camera.fov = cameraMode === COCKPIT_CAM ? 70 : 60
-  camera.near = cameraMode === COCKPIT_CAM ? 0.05 : 0.08
+  camera.fov = cameraMode === COCKPIT_CAM || cameraMode === CABIN_CAM ? 72 : 60
+  camera.near = cameraMode === COCKPIT_CAM || cameraMode === CABIN_CAM ? 0.05 : 0.08
   camera.updateProjectionMatrix()
   snapCam = true
   if (cameraMode === ORBIT_CAM) {
@@ -3637,7 +3941,12 @@ function cycleCamera() {
     toast("Orbit cam — drag to look around, scroll to zoom")
   } else if (cameraMode === COCKPIT_CAM) {
     resetCockpitLook()
-    toast("Cockpit — drag to look left, right, up, and down")
+    toast("Cockpit — drag to look around, including back into the cabin")
+  } else if (cameraMode === CABIN_CAM) {
+    resetCockpitLook()
+    toast(player?.def?.id === "md11"
+      ? "FedEx main deck — drag to look around the cargo"
+      : "Cabin — drag to look down the aisle")
   } else {
     toast(camLabel())
   }
@@ -3682,6 +3991,7 @@ function respawnAfterCrash() {
   recovering = false
   resetToRunway("Back on the runway. Try again!")
   mode = "fly"
+  syncFlightCursor()
   menu.hidden = true
   hud.hidden = false
   const settingsPage = document.getElementById("settings-page")
@@ -3726,22 +4036,18 @@ function crash(message) {
   lastCrashMessage = message || "That didn’t go as planned."
   toast(message)
   beep(90, 0.35, "sawtooth")
-  crashTimer = playerIsCar() ? 4.2 : 5.5
+  crashTimer = playerIsCar() ? 7 : 14
   crashGroundHits = 0
-  // Tumble, then burn. This used to wait on the crash-physics cheat.
+  crashSkidT = 0
   const horiz = Math.hypot(velocity.x, velocity.z)
+  const sink = Math.max(0, -velocity.y)
   crashRollAxis.set(-velocity.z, 0, velocity.x)
   if (crashRollAxis.lengthSq() < 0.01) crashRollAxis.set(1, 0, 0)
   crashRollAxis.normalize()
-  crashSpin.set(
-    (Math.random() - 0.5) * 9 + crashRollAxis.x * (4 + horiz * 0.08),
-    (Math.random() - 0.5) * 5.5,
-    (Math.random() - 0.5) * 10 + crashRollAxis.z * (4 + horiz * 0.08)
-  )
-  const kick = playerIsCar() ? 16 : 22
-  velocity.x += (Math.random() - 0.5) * kick
-  velocity.z += (Math.random() - 0.5) * kick
-  velocity.y = playerIsCar() ? Math.abs(velocity.y) + 5 : Math.max(velocity.y, 2) + 10
+  const tumble = Math.min(3.2, horiz * 0.028 + sink * 0.015)
+  crashSpin.set(crashRollAxis.x, crashRollAxis.y, crashRollAxis.z).multiplyScalar(tumble)
+  velocity.y = Math.max(0, velocity.y) * 0.1 + Math.min(5, sink * 0.16 + 1.2)
+  cockShake = 1.1
   crashFx?.begin({
     craft: player,
     position: player.root.position.clone(),
@@ -3761,47 +4067,58 @@ function stepCrashPhysics(dt) {
   if (crashTimer <= 0) return false
   crashTimer -= dt
 
-  // Continuous rolling tumble in world space
-  player.root.rotateOnWorldAxis(crashRollAxis, crashSpin.length() * 0.55 * dt)
-  player.root.rotateX(crashSpin.x * dt)
-  player.root.rotateY(crashSpin.y * dt)
-  player.root.rotateZ(crashSpin.z * dt)
+  // Cartwheel around the direction of travel, once. Local spins were folding the airplane.
+  const rate = crashSpin.length()
+  if (rate > 0.04) player.root.rotateOnWorldAxis(crashRollAxis, rate * dt)
+  crashSpin.multiplyScalar(Math.max(0, 1 - 0.28 * dt))
 
-  velocity.y -= (playerIsCar() ? 26 : 20) * dt
-  // Skidding drag — still slides a long way
-  velocity.x *= Math.max(0.15, 1 - 0.28 * dt)
-  velocity.z *= Math.max(0.15, 1 - 0.28 * dt)
+  velocity.y -= 9.81 * dt
+  const speed = velocity.length()
+  velocity.multiplyScalar(Math.max(0, 1 - Math.min(0.55, speed * 0.0025) * dt))
   player.root.position.addScaledVector(velocity, dt)
 
   const clearance = clearanceOf(player)
   if (player.root.position.y <= clearance) {
     player.root.position.y = clearance
-    const impact = Math.abs(velocity.y)
-    if (velocity.y < 0) {
-      velocity.y *= -0.42
-      // Convert slide speed into more roll on each bounce
-      const slide = Math.hypot(velocity.x, velocity.z)
-      crashSpin.x += (Math.random() - 0.5) * (2 + slide * 0.12)
-      crashSpin.z += (Math.random() - 0.5) * (2 + slide * 0.12)
-      crashSpin.y += (Math.random() - 0.5) * 1.5
-      if (crashRollAxis.lengthSq() > 0.01) {
-        crashSpin.addScaledVector(crashRollAxis, slide * 0.08)
+    const impact = Math.max(0, -velocity.y)
+    const slide = Math.hypot(velocity.x, velocity.z)
+    const bounce = impact < 3 ? 0 : Math.max(0.06, 0.28 - crashGroundHits * 0.05)
+    velocity.y = impact * bounce
+    const scrape = Math.min(slide, 12 * dt)
+    if (slide > 0.2) {
+      const keep = (slide - scrape) / slide
+      velocity.x *= keep
+      velocity.z *= keep
+      const across = new THREE.Vector3(-velocity.z, 0, velocity.x)
+      if (across.lengthSq() > 0.01) {
+        crashRollAxis.lerp(across.normalize(), 0.15)
+        crashRollAxis.normalize()
       }
     }
-    velocity.x *= 0.78
-    velocity.z *= 0.78
-    crashSpin.multiplyScalar(0.88)
-    crashGroundHits += 1
-    if (impact > 1.2) {
-      beep(60 + Math.random() * 40, 0.07, "square")
-      // Fresh scars + scrap on hard bounces (don't restart the whole wreck FX)
-      if (crashGroundHits <= 6) {
+    crashSpin.multiplyScalar(Math.max(0, 1 - 0.7 * dt))
+    if (impact > 3.5) {
+      crashGroundHits += 1
+      cockShake = Math.min(1.4, 0.4 + impact * 0.05)
+      beep(48 + Math.min(60, impact * 3), 0.09, "square")
+      if (crashGroundHits <= 3) {
         crashFx?.burstAt(
           player.root.position,
-          velocity.clone().setY(Math.max(8, impact * 4)),
-          Math.max(1.4, Math.min(3.5, (player.def?.length || 12) * 0.1))
+          velocity.clone().setY(Math.max(3, impact * 1.4)),
+          Math.max(1.1, Math.min(2.8, (player.def?.length || 12) * 0.07))
         )
       }
+    }
+    if (slide > 8) {
+      crashSkidT += dt
+      if (crashSkidT > 0.28) {
+        crashSkidT = 0
+        crashFx?.skid(player.root.position)
+      }
+    }
+    if (slide < 1.2 && impact < 1 && crashSpin.length() < 0.4) {
+      velocity.set(0, 0, 0)
+      crashSpin.set(0, 0, 0)
+      crashTimer = 0
     }
   }
 
@@ -3821,6 +4138,7 @@ let engineOsc
 let engineGain
 let engineFilter
 let master
+let menuMusic = null
 
 function setupAudio() {
   if (audioCtx) return
@@ -3830,6 +4148,7 @@ function setupAudio() {
   master = audioCtx.createGain()
   master.gain.value = 0.8
   master.connect(audioCtx.destination)
+  menuMusic = createMenuMusic(audioCtx, master)
   engineOsc = audioCtx.createOscillator()
   engineFilter = audioCtx.createBiquadFilter()
   engineFilter.type = "lowpass"
@@ -3843,9 +4162,20 @@ function setupAudio() {
   engineOsc.start()
 }
 
+function syncMenuMusic() {
+  if (!audioCtx || !menuMusic) return
+  const playing = mode === "menu" && !muted && audioCtx.state === "running"
+  menuMusic.sync(playing)
+}
+
 function ensureAudio() {
   setupAudio()
-  if (audioCtx && audioCtx.state === "suspended") audioCtx.resume()
+  if (!audioCtx) return
+  if (audioCtx.state === "suspended") {
+    audioCtx.resume().then(() => syncMenuMusic()).catch(() => {})
+    return
+  }
+  syncMenuMusic()
 }
 
 function beep(freq, dur, type = "sine") {
@@ -3896,6 +4226,7 @@ function toggleMute() {
   if (audioCtx && engineGain) {
     engineGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.02)
   }
+  syncMenuMusic()
 }
 
 function goCockpitView() {
@@ -3927,12 +4258,24 @@ function goOrbitView() {
 function refreshFlyActions() {
   const jump = document.getElementById("fly-jump")
   const run = document.getElementById("fly-run")
+  const spawnBtn = document.getElementById("fly-spawn")
+  const zoomIn = document.getElementById("fly-zoom-in")
+  const zoomOut = document.getElementById("fly-zoom-out")
+  const deviceBtn = document.getElementById("fly-device")
   const cam = document.getElementById("fly-cam")
   const cockpit = document.querySelector('#fly-actions [data-fly="cockpit"]')
   const orbit = document.querySelector('#fly-actions [data-fly="orbit"]')
   if (jump) {
     jump.textContent = outside ? (chuteOpen ? "Board" : "Get in") : "Jump"
     jump.classList.toggle("armed", jTapArmed)
+  }
+  const onFoot = mode === "fly" && outside && !chuteOpen
+  if (spawnBtn) spawnBtn.hidden = !onFoot
+  if (zoomIn) zoomIn.hidden = !onFoot
+  if (zoomOut) zoomOut.hidden = !onFoot
+  if (deviceBtn) {
+    deviceBtn.hidden = mode !== "fly"
+    deviceBtn.textContent = pocket.label
   }
   if (run) {
     run.hidden = !(mode === "fly" && outside && !chuteOpen)
@@ -4009,6 +4352,13 @@ function bindFlyActions() {
     else if (action === "chat") setChatOpen(!chatOpen())
     else if (action === "planes") setSwapPanelOpen(!swapPanelOpen())
     else if (action === "jump") onJumpKey()
+    else if (action === "spawn-plane") spawnPlayerPlane()
+    else if (action === "zoom-in") walkCamDist = THREE.MathUtils.clamp(walkCamDist - 1.6, 0.45, 16)
+    else if (action === "zoom-out") walkCamDist = THREE.MathUtils.clamp(walkCamDist + 1.6, 0.45, 16)
+    else if (action === "device") {
+      if (pocket.isOpen()) pocket.close()
+      else pocket.open()
+    }
     else if (action === "reset") resetToRunway("Back on the runway.")
     else if (action === "mute") toggleMute()
     setFlyMore(false)
@@ -4119,6 +4469,7 @@ function stepFlight(dt) {
     if (keys.has("KeyZ")) throttle = 0
   }
   throttle = THREE.MathUtils.clamp(throttle, 0, 1)
+  tickFuel(dt)
 
   const speed = velocity.length()
   applyAutopilot(dt, speed)
@@ -4437,23 +4788,60 @@ function updateCamera(dt) {
     camera.up.set(0, 1, 0)
   } else if (outside && pilot?.root.visible) {
     const p = pilot.root.position
-    const eyeY = p.y + (chuteOpen ? 1.5 : 1.55)
-    desiredCam.set(p.x, Math.max(0.4, eyeY), p.z)
-    const lookDir = new THREE.Vector3(
-      Math.sin(walkLookYaw) * Math.cos(walkLookPitch),
-      Math.sin(walkLookPitch),
-      Math.cos(walkLookYaw) * Math.cos(walkLookPitch)
-    )
-    look.copy(desiredCam).addScaledVector(lookDir, 40)
-    camera.up.set(0, 1, 0)
-    camera.fov = 75
+    const zoomedIn = walkCamDist < 1.45
+    if (pilot.figure) pilot.figure.visible = !zoomedIn
+    if (zoomedIn) {
+      const eyeY = p.y + (chuteOpen ? 1.55 : 1.7)
+      desiredCam.set(
+        p.x + Math.sin(walkLookYaw) * 0.15,
+        eyeY,
+        p.z + Math.cos(walkLookYaw) * 0.15
+      )
+      look.set(
+        p.x + Math.sin(walkLookYaw) * Math.cos(walkLookPitch) * 8,
+        eyeY + Math.sin(walkLookPitch) * 8,
+        p.z + Math.cos(walkLookYaw) * Math.cos(walkLookPitch) * 8
+      )
+      camera.fov = 70
+    } else {
+      const dist = walkCamDist
+      const horiz = Math.cos(walkLookPitch) * dist
+      const focusY = p.y + 1.25
+      desiredCam.set(
+        p.x - Math.sin(walkLookYaw) * horiz,
+        focusY + Math.sin(walkLookPitch) * dist + 0.35,
+        p.z - Math.cos(walkLookYaw) * horiz
+      )
+      const box = world.home?.interior
+      const indoors = box
+        && p.x > box.minX && p.x < box.maxX
+        && p.z > box.minZ && p.z < box.maxZ
+      if (indoors) {
+        desiredCam.x = THREE.MathUtils.clamp(desiredCam.x, box.minX + 0.4, box.maxX - 0.4)
+        desiredCam.z = THREE.MathUtils.clamp(desiredCam.z, box.minZ + 0.4, box.maxZ - 0.4)
+        desiredCam.y = THREE.MathUtils.clamp(desiredCam.y, 0.55, box.ceil)
+      } else if (desiredCam.y < 0.45) {
+        desiredCam.y = 0.45
+      }
+      look.set(p.x, focusY, p.z)
+      camera.fov = 58
+    }
+    camera.near = 0.08
     camera.updateProjectionMatrix()
+    camera.up.set(0, 1, 0)
     snapCam = true
   } else if (cameraMode === COCKPIT_CAM) {
     const off = player.cockpit?.eyeOffset
     const eye = off
       ? new THREE.Vector3(off.x, player.seat.y + off.y, player.seat.z + off.z)
       : new THREE.Vector3(0, player.seat.y + 0.42, player.seat.z + 0.12)
+    cockShake = Math.max(0, cockShake - dt * 1.6)
+    cockHeadTarget.set(-stick.roll * 0.04, -stick.pitch * 0.025, stick.pitch * 0.03)
+    cockHead.lerp(cockHeadTarget, 1 - Math.exp(-dt * 7))
+    const jolt = cockShake
+    eye.x += cockHead.x + (Math.random() - 0.5) * jolt * 0.07
+    eye.y += cockHead.y + (Math.random() - 0.5) * jolt * 0.05
+    eye.z += cockHead.z + (Math.random() - 0.5) * jolt * 0.04
     player.root.localToWorld(eye)
     desiredCam.copy(eye)
     // Look around from the seat: yaw left/right, pitch up/down.
@@ -4465,8 +4853,8 @@ function updateCamera(dt) {
     look.copy(eye).add(lookLocal.applyQuaternion(player.root.quaternion).multiplyScalar(40))
     camUp.set(0, 1, 0).applyQuaternion(player.root.quaternion)
     camera.up.copy(camUp)
-    camera.fov = 75
-    camera.near = 0.05
+    camera.fov = 78
+    camera.near = 0.04
     camera.updateProjectionMatrix()
   } else if (cameraMode === 2) {
     const tower = world.towerPos || { x: 115, y: 48, z: 160 }
@@ -4540,10 +4928,22 @@ function updateCamera(dt) {
     look.set(0, def.radius * 0.2, def.length * 0.1)
     player.root.localToWorld(look)
     camera.up.set(0, 1, 0)
-  } else if (cameraMode === 12) {
-    desiredCam.set(0, 18, -90)
-    look.set(0, 2, 1200)
-    camera.up.set(0, 1, 0)
+  } else if (cameraMode === CABIN_CAM) {
+    const eye = player.cabinView?.eye?.clone()
+      || new THREE.Vector3(0, player.seat.y + 0.9, player.seat.z - 1.6)
+    player.root.localToWorld(eye)
+    desiredCam.copy(eye)
+    const lookLocal = new THREE.Vector3(
+      Math.sin(cockLookYaw) * Math.cos(cockLookPitch),
+      Math.sin(cockLookPitch),
+      -Math.cos(cockLookYaw) * Math.cos(cockLookPitch)
+    )
+    look.copy(eye).add(lookLocal.applyQuaternion(player.root.quaternion).multiplyScalar(24))
+    camUp.set(0, 1, 0).applyQuaternion(player.root.quaternion)
+    camera.up.copy(camUp)
+    camera.fov = player.def?.id === "md11" ? 78 : 70
+    camera.near = 0.04
+    camera.updateProjectionMatrix()
   } else if (cameraMode === 13) {
     desiredCam.set(def.radius * 0.55, def.radius * 0.35, -def.length * 0.05)
     desiredCam.applyQuaternion(player.root.quaternion).add(pos)
@@ -4583,7 +4983,7 @@ function updateCamera(dt) {
     ))
     camera.position.lerp(desiredCam, blend)
   }
-  if (mode === "fly" && (cameraMode === 0 || cameraMode === 11 || cameraMode === ORBIT_CAM) && camera.position.y < 1.4) {
+  if (mode === "fly" && !outside && (cameraMode === 0 || cameraMode === 11 || cameraMode === ORBIT_CAM) && camera.position.y < 1.4) {
     camera.position.y = 1.4
   }
   camera.lookAt(look)
@@ -4599,6 +4999,13 @@ function updateHud(speed) {
   const bankDeg = Math.round(THREE.MathUtils.radToDeg(flightInfo.bank))
   document.getElementById("hud-bank").textContent = `${bankDeg > 0 ? "+" : ""}${bankDeg}`
   document.getElementById("hud-aoa").textContent = `${Math.round(THREE.MathUtils.radToDeg(flightInfo.aoa))}`
+  const fuelEl = document.getElementById("hud-fuel")
+  const fuelBox = document.getElementById("fuel-readout")
+  if (fuelEl) fuelEl.textContent = `${Math.round(fuel * 100)}`
+  if (fuelBox) {
+    fuelBox.classList.toggle("empty", fuel <= 0)
+    fuelBox.classList.toggle("low", fuel > 0 && fuel < 0.18)
+  }
   const heading = Math.round((THREE.MathUtils.radToDeg(Math.atan2(forward.x, forward.z)) + 360) % 360)
   document.getElementById("hud-head").textContent = String(heading).padStart(3, "0")
   const camEl = document.getElementById("hud-cam")
@@ -4645,6 +5052,7 @@ function craftInput(craft, engineThrottle, speed, isGrounded, flightStick) {
         warn: flightInfo.warnings[0] || "",
         flap: craft.flapT,
         spoiler: craft.spoilerT,
+        fuel,
         engines: craft.cockpit?.engineCount || craft.def.engines?.length || 2,
         ap: ap.on,
       }
@@ -4790,7 +5198,7 @@ function animate() {
     readStick()
   }
 
-  const showcaseThrottle = mode === "menu" ? 0.28 : (outside ? 0 : throttle)
+  const showcaseThrottle = (mode === "menu" ? 0.28 : (outside ? 0 : throttle)) * (mode === "fly" && !outside ? fuelPower() : 1)
   if (player) {
     updateVehicle(
       player,
@@ -5088,6 +5496,16 @@ async function bootMenu() {
   }, 2500)
 }
 
+function isAndroidApp() {
+  return location.hostname === "appassets.androidplatform.net"
+}
+
+function multiplayerServer() {
+  const field = document.getElementById("server-field")
+  if (!field || field.hidden) return ""
+  return (document.getElementById("server-url")?.value || "").trim()
+}
+
 function beginWithName(name, { multiplayer = false } = {}) {
   playerName = sanitizeName(name)
   try { localStorage.setItem("tfs-player-name", playerName) } catch { /* ignore */ }
@@ -5102,12 +5520,18 @@ function beginWithName(name, { multiplayer = false } = {}) {
   const hint = document.getElementById("join-hint")
   showChatUi()
   if (multiplayer) {
-    net.connect(playerName, startAt)
+    const server = multiplayerServer()
+    if (server) {
+      try { localStorage.setItem("tfs-server", server) } catch { /* ignore */ }
+    }
+    net.connect(playerName, startAt, server)
     if (hint) {
       const host = location.host || `127.0.0.1:8765`
-      hint.textContent = location.hostname === "127.0.0.1" || location.hostname === "localhost"
-        ? "Hosting locally — share your Wi‑Fi LAN address with friends (see Terminal)."
-        : `Joined via ${host}`
+      hint.textContent = server
+        ? `Connecting to ${server}…`
+        : location.hostname === "127.0.0.1" || location.hostname === "localhost"
+          ? "Hosting locally — share your Wi‑Fi LAN address with friends (see Terminal)."
+          : `Joined via ${host}`
     }
     toast(`Multiplayer on — starting at ${world.placeName}.`)
     if (CHAT_ENABLED) appendChatLine({ text: "Chat is live — press T to talk.", system: true })
@@ -5156,6 +5580,11 @@ async function startApp() {
   async function enterHangar(multiplayer) {
     if (submitting || hangarReady) return
     const name = sanitizeName(pendingName || input.value)
+    if (multiplayer && isAndroidApp() && !multiplayerServer()) {
+      toast("Type the server address first. Example: 192.168.1.20:8765")
+      document.getElementById("server-url")?.focus()
+      return
+    }
     if (name.length < 2) {
       toast("Pick a name with at least 2 letters.")
       nameStep.hidden = false
@@ -5285,6 +5714,19 @@ async function startApp() {
     modeStep.hidden = false
     nameCard?.classList.remove("picking")
     const hint = document.getElementById("join-hint")
+    if (isAndroidApp()) {
+      const blurb = modeStep.querySelector("p:not(.eyebrow)")
+      if (blurb) blurb.textContent = "Singleplayer is on this phone. Multiplayer needs the address of the computer or Cloudflare game."
+      const serverField = document.getElementById("server-field")
+      const serverInput = document.getElementById("server-url")
+      if (serverField) serverField.hidden = false
+      if (serverInput && !serverInput.value) {
+        try { serverInput.value = localStorage.getItem("tfs-server") || "" } catch { /* ignore */ }
+      }
+      const multiSmall = document.querySelector("#mode-multi small")
+      if (multiSmall) multiSmall.textContent = "Friends on your server"
+      if (hint) hint.textContent = "Type the address from the computer running the game, or your Cloudflare link."
+    }
     if (hint && (location.hostname === "127.0.0.1" || location.hostname === "localhost")) {
       hint.textContent = "Finding this computer’s Wi‑Fi address for the iPad…"
       fetch("/lan.json").then((res) => res.json()).then((data) => {
@@ -5346,7 +5788,58 @@ window.addEventListener("resize", () => {
   renderer.setSize(window.innerWidth, window.innerHeight)
 })
 
+window.addEventListener("pointerdown", () => {
+  ensureAudio()
+}, { capture: true })
+
+window.tfsAndroidBack = () => {
+  if (!hangarReady) return false
+  const settingsPage = document.getElementById("settings-page")
+  if (settingsPage && !settingsPage.hidden) {
+    document.getElementById("settings-close")?.click()
+    return true
+  }
+  const crash = document.getElementById("crash-screen")
+  if (crash && !crash.hidden) {
+    hangarAfterCrash()
+    return true
+  }
+  if (chatOpen()) {
+    setChatOpen(false)
+    return true
+  }
+  if (swapPanelOpen()) {
+    setSwapPanelOpen(false)
+    return true
+  }
+  if (pocket.isOpen()) {
+    pocket.back()
+    return true
+  }
+  if (flyMoreOpen || failOpen || apOpen || partsOpen) {
+    setFlyMore(false)
+    failOpen = false
+    apOpen = false
+    partsOpen = false
+    refreshFailPanel()
+    refreshSysDocks()
+    return true
+  }
+  if (mode === "fly") {
+    showMenu()
+    return true
+  }
+  return false
+}
+
 window.addEventListener("keydown", (event) => {
+  if (pocket.isOpen()) {
+    if (event.code === "Escape") {
+      event.preventDefault()
+      pocket.back()
+    }
+    return
+  }
   // Don't steal keys while typing in chat / promo / rename fields.
   if (typingInField()) {
     if (event.code === "Escape" && chatOpen()) {
@@ -5577,12 +6070,16 @@ function bindThrottle() {
 const pointers = new Map()
 let pinchDist = 0
 
+function syncFlightCursor() {
+  document.body.classList.toggle("in-flight", mode === "fly")
+}
+
 canvas.addEventListener("contextmenu", (event) => event.preventDefault())
 canvas.addEventListener("pointerdown", (event) => {
   pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
   canvas.setPointerCapture(event.pointerId)
   event.preventDefault()
-  if (pointers.size >= 2 && (mode === "menu" || isOrbitCam())) {
+  if (pointers.size >= 2 && (mode === "menu" || isOrbitCam() || outside)) {
     const [a, b] = [...pointers.values()]
     pinchDist = Math.hypot(a.x - b.x, a.y - b.y)
     return
@@ -5601,12 +6098,14 @@ canvas.addEventListener("pointermove", (event) => {
   point.x = event.clientX
   point.y = event.clientY
   moved += Math.abs(dx) + Math.abs(dy)
-  if ((mode === "menu" || isOrbitCam()) && pointers.size >= 2) {
+  if ((mode === "menu" || isOrbitCam() || outside) && pointers.size >= 2) {
     const [a, b] = [...pointers.values()]
     const dist = Math.hypot(a.x - b.x, a.y - b.y)
     if (pinchDist > 0) {
       const delta = (pinchDist - dist) * 0.08
-      if (isOrbitCam()) {
+      if (outside) {
+        walkCamDist = THREE.MathUtils.clamp(walkCamDist - delta * 2.4, 0.45, 16)
+      } else if (isOrbitCam()) {
         flyOrbitDist = THREE.MathUtils.clamp(flyOrbitDist + delta, 8, 220)
         orbitAuto = false
       } else {
@@ -5618,13 +6117,14 @@ canvas.addEventListener("pointermove", (event) => {
   }
   if (dragging && outside) {
     walkLookYaw -= dx * 0.0048
-    walkLookPitch = THREE.MathUtils.clamp(walkLookPitch - dy * 0.0038, -1.15, 1.05)
+    walkLookPitch = THREE.MathUtils.clamp(walkLookPitch - dy * 0.0038, -0.45, 1.15)
     return
   }
-  if (dragging && isCockpitCam()) {
+  if (dragging && (isCockpitCam() || isCabinCam())) {
     cockLookYaw -= dx * 0.0045
-    cockLookPitch = THREE.MathUtils.clamp(cockLookPitch - dy * 0.0035, -0.85, 0.7)
-    cockLookYaw = THREE.MathUtils.clamp(cockLookYaw, -1.35, 1.35)
+    cockLookPitch = THREE.MathUtils.clamp(cockLookPitch - dy * 0.0035, -0.9, 0.85)
+    const yawLimit = isCabinCam() ? 2.2 : 2.75
+    cockLookYaw = THREE.MathUtils.clamp(cockLookYaw, -yawLimit, yawLimit)
     return
   }
   if (dragging && (mode === "menu" || isOrbitCam())) {
@@ -5673,7 +6173,10 @@ window.addEventListener("touchmove", (event) => {
 }, { passive: false })
 
 canvas.addEventListener("wheel", (event) => {
-  if (mode === "menu") {
+  if (mode === "fly" && outside) {
+    const step = Math.sign(event.deltaY) * Math.min(1.5, Math.max(0.35, Math.abs(event.deltaY) * 0.012))
+    walkCamDist = THREE.MathUtils.clamp(walkCamDist + step, 0.45, 16)
+  } else if (mode === "menu") {
     orbitDist = THREE.MathUtils.clamp(orbitDist + Math.sign(event.deltaY) * 1.5, 12, 180)
   } else if (isOrbitCam()) {
     flyOrbitDist = THREE.MathUtils.clamp(flyOrbitDist + Math.sign(event.deltaY) * 2.2, 8, 220)

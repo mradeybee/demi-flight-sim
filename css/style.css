@@ -32,6 +32,10 @@ html, body {
 }
 
 button, input { font: inherit; }
+input, textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
 button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 
 #view {
@@ -41,6 +45,16 @@ button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   height: 100%;
   display: block;
   touch-action: none;
+}
+
+body.in-flight,
+body.in-flight #view {
+  cursor: url("cursor.png") 16 16, crosshair;
+}
+
+body.in-flight:active,
+body.in-flight:active #view {
+  cursor: url("cursor-down.png") 16 16, crosshair;
 }
 
 #boot {
@@ -186,7 +200,7 @@ button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   margin-bottom: 14px;
 }
 
-#player-name, #rename-input {
+#player-name, #rename-input, #server-url {
   width: 100%;
   min-height: 48px;
   padding: 10px 12px;
@@ -195,6 +209,8 @@ button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   background: #fff;
   color: var(--ink);
 }
+
+#server-url { text-transform: none; letter-spacing: 0; }
 
 #name-go {
   width: 100%;
@@ -944,6 +960,9 @@ button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   line-height: 1.1;
 }
 
+.readout.low b { color: #ffb703; }
+.readout.empty b { color: #ff5c5c; }
+
 #adi {
   position: absolute;
   left: max(10px, env(safe-area-inset-left));
@@ -1498,6 +1517,10 @@ button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 
 #fly-actions button[data-fly="jump"] {
   background: rgba(42, 157, 143, 0.35);
+}
+
+#fly-actions button[data-fly="spawn-plane"] {
+  background: rgba(30, 90, 220, 0.5);
 }
 
 #fly-actions button[data-fly="hangar"] {
@@ -2411,4 +2434,339 @@ button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   #parts-panel button { min-height: 48px; }
   #hud kbd { display: none; }
   .ap-btn, .ap-trim button { min-height: 44px; }
+}
+
+#fly-actions button[data-fly="zoom-in"],
+#fly-actions button[data-fly="zoom-out"] {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+#fly-actions button[data-fly="device"] {
+  background: rgba(29, 78, 137, 0.72);
+}
+
+#pocket {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(10px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom));
+  background: rgba(6, 10, 16, 0.55);
+  pointer-events: auto;
+}
+
+#pocket[hidden] { display: none !important; }
+
+.pocket-device {
+  width: min(390px, 100%);
+  height: min(760px, 100%);
+  padding: 14px 12px 18px;
+  border-radius: 36px;
+  background: #1c1c1e;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+
+.pocket-device[data-kind="ipad"] {
+  width: min(920px, 100%);
+  height: min(680px, 100%);
+  border-radius: 28px;
+  padding: 18px;
+}
+
+.pocket-screen {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 26px;
+  overflow: hidden;
+  background: #f4f1ea;
+  color: #1b2430;
+}
+
+.pocket-status {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px 4px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+#pocket-live {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: #2a9d8f;
+}
+
+.pocket-hello {
+  margin: 8px 14px 0;
+  font-size: 13px;
+  color: #5c6b7c;
+}
+
+.pocket-home, .pocket-app {
+  flex: 1;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.pocket-grid, .pocket-memory {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px 8px;
+  padding: 14px;
+}
+
+.pocket-device[data-kind="ipad"] .pocket-grid {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.pocket-icon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 72px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #1b2430;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.pocket-blob {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  display: block;
+}
+
+.pocket-app-title {
+  margin: 4px 14px 0;
+  font-size: 22px;
+}
+
+.pocket-app-body {
+  padding: 8px 14px 16px;
+}
+
+.pocket-big {
+  margin: 8px 0;
+  font-size: 42px;
+  font-weight: 750;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.pocket-note, .pocket-score {
+  color: #5c6b7c;
+}
+
+.pocket-dock {
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.pocket-dock button, .pocket-app-body button, .pocket-calc button, .pocket-pad button, .pocket-tic button, .pocket-memory button {
+  min-height: 44px;
+  border-radius: 12px;
+  border: 0;
+  background: #e7e1d4;
+  color: #1b2430;
+  font-weight: 700;
+}
+
+.pocket-dock button { flex: 1; }
+
+.pocket-calc, .pocket-pad, .pocket-tic {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.pocket-calc { grid-template-columns: repeat(4, 1fr); }
+.pocket-pad { grid-template-columns: repeat(4, 1fr); }
+.pocket-tic { grid-template-columns: repeat(3, 1fr); }
+
+.pocket-tic button {
+  aspect-ratio: 1;
+  font-size: 28px;
+}
+
+.pocket-calc-read {
+  margin: 0;
+  text-align: right;
+  font-size: 32px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.pocket-notes {
+  width: 100%;
+  min-height: 220px;
+  border: 0;
+  border-radius: 12px;
+  padding: 12px;
+  background: #fffdf8;
+  color: #1b2430;
+  font: inherit;
+  resize: vertical;
+}
+
+.pocket-people {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pocket-person {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  text-align: left;
+  padding: 8px 12px;
+}
+
+.pocket-person span {
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.75;
+}
+
+.pocket-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.pocket-messages p {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.pocket-msg-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.pocket-msg-form input {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 0;
+  padding: 0 12px;
+  background: #fff;
+  color: #1b2430;
+  font: inherit;
+}
+
+.pocket-snake {
+  display: grid;
+  gap: 1px;
+  width: min(100%, 320px);
+  aspect-ratio: 14 / 18;
+  margin: 8px auto;
+  background: #d9d3c5;
+  touch-action: none;
+}
+
+.pocket-snake i {
+  display: block;
+  background: #f7f1e4;
+}
+
+.pocket-snake i.head { background: #f5cd30; }
+.pocket-snake i.body { background: #1e4bd1; }
+.pocket-snake i.food { background: #e63946; }
+
+.pocket-sky {
+  width: min(100%, 320px);
+  height: auto;
+  display: block;
+  margin: 8px auto;
+  border-radius: 12px;
+  touch-action: none;
+}
+
+.pocket-memory button {
+  aspect-ratio: 1;
+  font-size: 22px;
+}
+
+.pocket-field {
+  width: 100%;
+  min-height: 44px;
+  margin: 8px 0;
+  border: 0;
+  border-radius: 12px;
+  padding: 0 12px;
+  background: #fff;
+  color: #1b2430;
+  font: inherit;
+}
+
+.pocket-cal {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  text-align: center;
+}
+
+.pocket-cal .today {
+  background: #1d4e89;
+  color: #fff;
+  border-radius: 8px;
+}
+
+.pocket-chip {
+  height: 72px;
+  border-radius: 16px;
+  margin-top: 12px;
+}
+
+.pocket-level {
+  position: relative;
+  height: 160px;
+  border-radius: 16px;
+  background: #d7e3ea;
+}
+
+.pocket-level i {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border-radius: 50%;
+  background: #1d4e89;
+}
+
+.pocket-connect {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.pocket-connect i {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #e7e1d4;
+}
+
+.pocket-connect i.red { background: #e63946; }
+.pocket-connect i.yellow { background: #ffb703; }
+
+.pocket-app-body input[type="range"] {
+  width: 100%;
 }
